@@ -1,0 +1,433 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#f5f6f8" />
+  <title>SELinux 防篡改保护</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --page: #f5f6f8;
+      --surface: #ffffff;
+      --text: #202938;
+      --muted: #7b8492;
+      --line: #e8ebef;
+      --blue: #2875df;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      min-height: 100vh;
+      margin: 0;
+      padding: 28px 16px;
+      display: flex;
+      align-items: flex-start;
+      justify-content: center;
+      color: var(--text);
+      background: var(--page);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
+        "PingFang SC", "Microsoft YaHei", sans-serif;
+      -webkit-text-size-adjust: 100%;
+      text-size-adjust: 100%;
+    }
+
+    button, input { font: inherit; }
+
+    .panel {
+      width: 100%;
+      max-width: 480px;
+      margin: 28px 0;
+      padding: 26px;
+      border: 1px solid #eceff2;
+      border-radius: 14px;
+      background: var(--surface);
+      box-shadow: 0 5px 20px rgba(25, 39, 60, .045);
+    }
+
+    h1 {
+      margin: 0;
+      font-size: 20px;
+      line-height: 1.4;
+      font-weight: 700;
+      letter-spacing: 0;
+    }
+
+    .intro {
+      margin: 6px 0 22px;
+      color: var(--muted);
+      font-size: 13px;
+      line-height: 1.6;
+    }
+
+    .option {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      min-height: 62px;
+      padding: 12px 13px;
+      border: 1px solid #edf0f3;
+      border-radius: 10px;
+      background: #fafbfc;
+      cursor: pointer;
+    }
+
+    .option + .option { margin-top: 9px; }
+
+    .option-main {
+      display: flex;
+      flex: 1;
+      min-width: 0;
+      flex-direction: column;
+      gap: 3px;
+    }
+
+    .option-title {
+      color: #111827;
+      font-size: 14px;
+      font-weight: 650;
+    }
+
+    .option-desc {
+      color: var(--muted);
+      font-size: 12px;
+      line-height: 1.5;
+      word-break: break-all;
+    }
+
+    .switch {
+      position: relative;
+      width: 46px;
+      height: 27px;
+      flex: 0 0 46px;
+      margin: 0;
+      border: 0;
+      border-radius: 999px;
+      outline: none;
+      background: #d8dde5;
+      cursor: pointer;
+      appearance: none;
+      -webkit-appearance: none;
+      transition: background .18s ease;
+    }
+
+    .switch::after {
+      position: absolute;
+      top: 3px;
+      left: 3px;
+      width: 21px;
+      height: 21px;
+      border-radius: 50%;
+      background: #fff;
+      box-shadow: 0 1px 3px rgba(20, 30, 45, .2);
+      content: "";
+      transition: transform .18s ease;
+    }
+
+    .switch:checked { background: var(--blue); }
+    .switch:checked::after { transform: translateX(19px); }
+    .switch:focus-visible { box-shadow: 0 0 0 3px rgba(40, 117, 223, .16); }
+    .switch:disabled { cursor: wait; opacity: .6; }
+
+    .hint {
+      display: flex;
+      align-items: flex-start;
+      gap: 8px;
+      margin-top: 12px;
+      color: #5f6a78;
+      font-size: 12px;
+      font-weight: 500;
+      line-height: 1.6;
+    }
+
+    .hint::before {
+      width: 6px;
+      height: 6px;
+      flex: 0 0 6px;
+      margin-top: 5px;
+      border-radius: 50%;
+      background: #d0a24c;
+      content: "";
+    }
+
+    .divider {
+      height: 1px;
+      margin: 24px 0 18px;
+      background: var(--line);
+    }
+
+    .status-heading {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 13px;
+    }
+
+    .status-heading h2 {
+      margin: 0;
+      color: #465160;
+      font-size: 14px;
+      font-weight: 650;
+    }
+
+    .button {
+      min-height: 30px;
+      padding: 0 10px;
+      border: 1px solid #dfe5ec;
+      border-radius: 8px;
+      color: #586577;
+      background: #fff;
+      cursor: pointer;
+      font-size: 12px;
+      font-weight: 500;
+    }
+
+    .button:hover { background: #f7f8fa; }
+    .button:disabled { cursor: wait; opacity: .6; }
+
+    .stat-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      min-height: 46px;
+      padding: 10px 12px;
+      border: 1px solid #edf0f3;
+      border-radius: 8px;
+      background: #fafbfc;
+    }
+
+    .stat-row + .stat-row { margin-top: 8px; }
+
+    .stat-label {
+      color: #626d7b;
+      font-size: 13px;
+      font-weight: 600;
+    }
+
+    .stat-value {
+      flex: 0 0 auto;
+      color: #111827;
+      font-size: 16px;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .stat-value em {
+      margin-left: 2px;
+      color: #929ba7;
+      font-size: 11px;
+      font-style: normal;
+      font-weight: 500;
+    }
+
+    .status-meta {
+      display: flex;
+      justify-content: space-between;
+      gap: 10px;
+      margin-top: 10px;
+      color: #929ba7;
+      font-size: 11px;
+    }
+
+    .toast {
+      position: fixed;
+      left: 50%;
+      bottom: 22px;
+      z-index: 10;
+      max-width: calc(100vw - 32px);
+      padding: 10px 15px;
+      border-radius: 8px;
+      color: #fff;
+      background: rgba(35, 43, 55, .94);
+      box-shadow: 0 5px 18px rgba(20, 30, 45, .16);
+      font-size: 12px;
+      line-height: 1.5;
+      text-align: center;
+      opacity: 0;
+      pointer-events: none;
+      transform: translate(-50%, 7px);
+      transition: opacity .18s ease, transform .18s ease;
+    }
+
+    .toast.show {
+      opacity: 1;
+      transform: translate(-50%, 0);
+    }
+
+    @media (max-width: 520px) {
+      body { padding: 12px; }
+      .panel { margin: 12px 0; padding: 21px 18px; }
+    }
+  </style>
+</head>
+<body>
+  <main class="panel">
+    <h1>SELinux 防篡改保护</h1>
+    <p class="intro">内核级拦截第三方程序修改 SELinux 状态与策略。</p>
+
+    <section aria-label="拦截选项">
+      <label class="option">
+        <span class="option-main">
+          <span class="option-title">禁止修改 SELinux 状态</span>
+          <span class="option-desc">拦截写入 /sys/fs/selinux/enforce</span>
+        </span>
+        <input class="switch" id="enforceSwitch" type="checkbox" checked />
+      </label>
+
+      <label class="option">
+        <span class="option-main">
+          <span class="option-title">禁止修改 SELinux 策略</span>
+          <span class="option-desc">拦截写入 /sys/fs/selinux/load</span>
+        </span>
+        <input class="switch" id="policySwitch" type="checkbox" checked />
+      </label>
+
+      <div class="hint">开关修改后需重启设备才生效</div>
+    </section>
+
+    <div class="divider"></div>
+
+    <section aria-labelledby="statHeading" aria-live="polite">
+      <div class="status-heading">
+        <h2 id="statHeading">拦截统计</h2>
+        <button class="button" id="refreshBtn" type="button">刷新</button>
+      </div>
+
+      <div class="stat-row">
+        <span class="stat-label">已拦截修改 SELinux 状态</span>
+        <span class="stat-value"><span id="enforceCount">0</span><em>次</em></span>
+      </div>
+
+      <div class="stat-row">
+        <span class="stat-label">已拦截修改 SELinux 策略</span>
+        <span class="stat-value"><span id="policyCount">0</span><em>次</em></span>
+      </div>
+
+      <div class="status-meta">
+        <span>上次刷新</span>
+        <span id="lastChecked">尚未刷新</span>
+      </div>
+    </section>
+  </main>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script>
+    const STATUS_TEXT = {
+      saveOk: "配置已保存，重启设备后生效",
+      saveFailed: "保存失败"
+    };
+
+    let busy = false;
+    let toastTimer = null;
+
+    async function postText(path, bodyText = "") {
+      const url = new URL(path, window.location.href);
+      const response = await fetch(url, {
+        method: "POST",
+        body: bodyText,
+        cache: "no-store"
+      });
+      if (!response.ok) throw new Error("HTTP " + response.status);
+      return (await response.text()).trim();
+    }
+
+    function showToast(message) {
+      const toast = document.getElementById("toast");
+      toast.textContent = message;
+      toast.classList.add("show");
+      if (toastTimer) clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => toast.classList.remove("show"), 2600);
+    }
+
+    function setSwitchState(enabled) {
+      document.querySelectorAll(".switch").forEach(el => { el.disabled = !enabled; });
+    }
+
+    function renderStatus(data) {
+      document.getElementById("enforceCount").textContent = data.enforceCount ?? 0;
+      document.getElementById("policyCount").textContent = data.policyCount ?? 0;
+      document.getElementById("lastChecked").textContent = new Date().toLocaleTimeString("zh-CN", {
+        hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false
+      });
+    }
+
+    function applySwitches(data) {
+      document.getElementById("enforceSwitch").checked = !!data.protectEnforce;
+      document.getElementById("policySwitch").checked = !!data.protectPolicy;
+    }
+
+    function asBool(text) {
+      return text === "1";
+    }
+
+    async function fetchStatus() {
+      const [protectEnforce, protectPolicy, enforceCount, policyCount] =
+        await Promise.all([
+          postText("/getProtectEnforce"),
+          postText("/getProtectPolicy"),
+          postText("/getEnforceCount"),
+          postText("/getPolicyCount")
+        ]);
+      return {
+        protectEnforce: asBool(protectEnforce),
+        protectPolicy: asBool(protectPolicy),
+        enforceCount: Number(enforceCount) || 0,
+        policyCount: Number(policyCount) || 0
+      };
+    }
+
+    async function refresh(showLoading = false) {
+      const button = document.getElementById("refreshBtn");
+      if (busy) return;
+      busy = true;
+      button.disabled = true;
+      try {
+        const data = await fetchStatus();
+        renderStatus(data);
+        if (showLoading) applySwitches(data);
+      } catch (error) {
+        console.error("refresh failed:", error);
+      } finally {
+        button.disabled = false;
+        busy = false;
+      }
+    }
+
+    async function saveConfig(path, enabled) {
+      setSwitchState(false);
+      try {
+        const result = await postText(path, enabled ? "1" : "0");
+        if (result === "OK") {
+          showToast(STATUS_TEXT.saveOk);
+          await refresh(false);
+        } else {
+          showToast(STATUS_TEXT.saveFailed + "：" + (result || "未知错误"));
+          await refresh(true);
+        }
+      } catch (error) {
+        console.error("save config failed:", error);
+        showToast(STATUS_TEXT.saveFailed + "：" + error.message);
+        await refresh(true);
+      } finally {
+        setSwitchState(true);
+      }
+    }
+
+    document.addEventListener("DOMContentLoaded", () => {
+      refresh(true);
+      window.setInterval(() => refresh(false), 10000);
+      document.getElementById("refreshBtn").addEventListener("click", () => refresh(true));
+      document.getElementById("enforceSwitch").addEventListener("change", event => {
+        saveConfig("/setProtectEnforce", event.target.checked);
+      });
+      document.getElementById("policySwitch").addEventListener("change", event => {
+        saveConfig("/setProtectPolicy", event.target.checked);
+      });
+    });
+  </script>
+</body>
+</html>
