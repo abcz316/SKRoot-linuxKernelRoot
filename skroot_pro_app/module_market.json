@@ -244,6 +244,36 @@
             "download_chn_alert": "",
             "download_eng_alert": ""
         },
+		{
+            "chn_name": "SELinux防篡改模块",
+            "eng_name": "",
+            "ver": "1.0.0",
+            "desc": "内核级阻止第三方程序篡改SELinux强制模式及安全策略。开机30秒后保护生效。",
+            "author": "SKRoot",
+            "id32": "bOmimmGtGWPPmMy6oNIl3S9ogqPXal2S",
+            "update_date": "2026-12-6",
+			"ban": false,
+            "source_url": "https://github.com/abcz316/SKRoot-linuxKernelRoot/tree/master/Pro(%E4%BC%97%E6%B5%8B%E5%BC%80%E6%94%BE%E4%B8%AD)/src/testModule/module_protect_selinux",
+            "download_url": "https://abcz316.github.io/SKRoot-linuxKernelRoot/module_protect_selinux/module.zip",
+            "changelog_url": "",
+            "download_chn_alert": "",
+            "download_eng_alert": ""
+        },
+		{
+            "chn_name": "SurfaceFlinger策略扩展模块",
+            "eng_name": "",
+            "ver": "1.0.1",
+            "desc": "内核层扩展SurfaceFlinger的SELinux策略权限，兼容特殊图层渲染场景，无侧信道痕迹。",
+            "author": "SKRoot",
+            "id32": "NnjbckdrunsCT4qwKLe5DDeYJwsRPV9B",
+            "update_date": "2026-12-6",
+			"ban": false,
+            "source_url": "https://github.com/abcz316/SKRoot-linuxKernelRoot/tree/master/Pro(%E4%BC%97%E6%B5%8B%E5%BC%80%E6%94%BE%E4%B8%AD)/src/testModule/module_surfaceflinger_sepolicy",
+            "download_url": "https://abcz316.github.io/SKRoot-linuxKernelRoot/module_surfaceflinger_sepolicy/module.zip",
+            "changelog_url": "",
+            "download_chn_alert": "",
+            "download_eng_alert": ""
+        },
         {
             "chn_name": "随机设备序列号",
             "eng_name": "",
