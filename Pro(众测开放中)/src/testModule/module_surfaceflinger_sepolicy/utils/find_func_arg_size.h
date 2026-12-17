@@ -2,13 +2,11 @@
 #include <vector>
 #include <cstdint>
 #include <cstring>
-// 相对本文件定位 kit 内的 capstone 头文件，避免在 Android.mk 里额外加 include 路径
 #include "third_party/capstone-5.0.7/include/capstone/capstone.h"
 
 namespace a64_find_func_arg_size {
 
 // 仅看“第一次有效读取”的宽度：Wn=4, Xn=8
-
 static inline bool str_eq(const char* a, const char* b) {
 	return a && b && std::strcmp(a, b) == 0;
 }
