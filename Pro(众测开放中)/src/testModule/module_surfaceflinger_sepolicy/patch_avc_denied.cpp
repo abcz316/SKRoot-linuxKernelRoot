@@ -20,6 +20,6 @@ KModErr PatchAvcDenied::patch_avc_denied(const std::vector<uint32_t>& allow_tgid
 	a->mov(w0, wzr);
 	a->bind(L_skip_override);
 
-	kernel_module::arm64_before_hook_end(a, true); // skroot特殊处理，avc_denied必须按正常继续走
+	kernel_module::arm64_before_hook_end(a, false);
 	return patch_kernel_before_hook(m_avc_denied_ret, a);
 }
