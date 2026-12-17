@@ -57,7 +57,7 @@ KModErr kallsyms_lookup_name_array(const char* name, std::vector<SymbolHit>& out
  *   symbol_size    输出：函数大小（字节）
  * 返回: OK 表示成功；其它值为错误码
  ***************************************************************************/
-KModErr get_symbol_size(uint64_t kaddr, uint64_t & symbol_size);
+KModErr get_symbol_size(uint64_t kaddr, uint32_t & symbol_size);
 
 /***************************************************************************
  * 获取sys_call_table内核地址
@@ -98,11 +98,14 @@ bool is_syscall_args_in_ptregs();
  * 
  * 说明: 因部分手机内核对avc_denied有特殊保护，不可直接 Hook，Skroot在这里提供一个特殊内核地址，可绕过厂商的特殊保护。
  * 
- * 参数: entry_kaddr                输出 avc_denied 函数入口内核地址
- *      ret_before_hook_kaddr      输出 avc_denied ret 前可安装 HOOK 的地址
- *      first_arg_size             输出 avc_denied 第一个参数的宽度（4 或 8 字节）
+ * 参数: out_entry_kaddr          输出 avc_denied 函数入口内核地址
+ *      out_ret_before_hook_kaddr 输出 avc_denied ret 前可安装 HOOK 的地址
+ *      out_first_arg_size        输出 avc_denied 第一个参数的大小（4 或 8）
+ *                                三个输出参数都可传 nullptr，传 nullptr 时跳过对应查询
+ *                                4：ssid 在 W0（第 1 个参数）
+ *                                8：ssid 在 W1（第 2 个参数）
  * 返回: OK 表示成功；其它值为错误码
  ***************************************************************************/
-KModErr get_avc_denied_kaddr(uint64_t & entry_kaddr, uint64_t & ret_before_hook_kaddr, uint32_t & first_arg_size);
+KModErr get_avc_denied_kaddr(uint64_t* out_entry_kaddr = nullptr, uint64_t* out_ret_before_hook_kaddr = nullptr, uint32_t* out_first_arg_size = nullptr);
 
 }

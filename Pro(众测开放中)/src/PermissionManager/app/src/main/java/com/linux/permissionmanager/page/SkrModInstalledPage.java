@@ -17,11 +17,11 @@ import androidx.recyclerview.widget.RecyclerView;
 import androidx.recyclerview.widget.SimpleItemAnimator;
 
 import com.linux.permissionmanager.ActivityResultId;
+import com.linux.permissionmanager.AppConfig;
 import com.linux.permissionmanager.R;
 import com.linux.permissionmanager.adapter.SkrModInstalledAdapter;
 import com.linux.permissionmanager.adapter.SkrModPrinter;
 import com.linux.permissionmanager.bridge.NativeBridge;
-import com.linux.permissionmanager.fragment.SettingsFragment;
 import com.linux.permissionmanager.model.SkrModInstalledItem;
 import com.linux.permissionmanager.model.SkrModMarketItem;
 import com.linux.permissionmanager.model.SkrModRunState;
@@ -34,6 +34,7 @@ import com.linux.permissionmanager.update.SkrModUpdateChecker;
 import com.linux.permissionmanager.utils.DialogUtils;
 import com.linux.permissionmanager.utils.FileUtils;
 import com.linux.permissionmanager.utils.GetSdcardPermissionsHelper;
+import com.linux.permissionmanager.utils.UrlIntentUtils;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -299,7 +300,7 @@ public class SkrModInstalledPage {
             int itemId = item.getItemId();
             if (itemId == R.id.add_skr_mod) chooseFile(false);
             if (itemId == R.id.add_skr_mod_run_once) chooseFile(true);
-            if (itemId == R.id.skroot_module_dev_guide) SettingsFragment.openModuleDevGuidePdf(mActivity);
+            if (itemId == R.id.skroot_module_dev_guide) UrlIntentUtils.openUrl(mActivity, AppConfig.MODULE_DEV_GUIDE_PDF_URL);
             return true;
         });
         popupMenu.show();

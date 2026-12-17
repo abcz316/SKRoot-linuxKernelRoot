@@ -22,7 +22,6 @@ static void load_hardcoded(void)
 {
     memset(&g_offsets, 0, sizeof(g_offsets));
 
-    g_offsets.page_offset      = KO_PAGE_OFFSET;
     g_offsets.timer_link       = KO_TIMER_LINK;
     g_offsets.cred_link        = KO_CRED_LINK;
     g_offsets.selinux_link     = KO_SELINUX_LINK;
@@ -36,6 +35,7 @@ static void load_hardcoded(void)
     g_offsets.cred_uid         = KO_CRED_UID;
     g_offsets.kitimer_node     = KO_KITIMER_NODE;
     g_offsets.kitimer_size     = KO_KITIMER_SIZE;
+    g_offsets.skb_shinfo       = KO_SKB_SHINFO;
     g_offsets.task_alloc_link  = KO_TASK_ALLOC_LINK;
 
     g_offsets.cred_size        = KO_CRED_SIZE;
@@ -70,11 +70,11 @@ const struct kernel_offsets *kernel_table_get(void)
 void kernel_table_dump(void)
 {
     const struct kernel_offsets *o = kernel_table_get();
-    printf("[config] page_offset: 0x%llx\n", (unsigned long long)o->page_offset);
     printf("[config] timer_link: 0x%llx\n", (unsigned long long)o->timer_link);
     printf("[config] cred_link: 0x%llx\n", (unsigned long long)o->cred_link);
     printf("[config] selinux_link: 0x%llx\n", (unsigned long long)o->selinux_link);
     printf("[config] kitimer_size: 0x%llx\n", (unsigned long long)o->kitimer_size);
+    printf("[config] skb_shinfo: 0x%x\n", o->skb_shinfo);
     printf("[config] task_alloc_link: 0x%llx\n", (unsigned long long)o->task_alloc_link);
     printf("[config] cred: size=%u caps=%u/%u/%u/%u/%u sec=%u user=%u ns=%u uc=%u grp=%u\n",
            o->cred_size, o->cred_cap_inh, o->cred_cap_perm, o->cred_cap_eff,

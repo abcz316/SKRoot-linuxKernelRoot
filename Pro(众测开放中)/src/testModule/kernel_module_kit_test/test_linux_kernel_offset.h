@@ -572,6 +572,14 @@ KModErr Test_get_kstat_ino_offset() {
     return KModErr::OK;
 }
 
+KModErr Test_get_kstat_nlink_offset() {
+    REQUIRE_ROOT_OR_RETURN();
+    uint32_t offset = 0;
+    RETURN_IF_ERROR(kernel_module::get_kstat_nlink_offset(offset));
+    printf("Output offset: 0x%x\n", offset);
+    return KModErr::OK;
+}
+
 KModErr Test_get_tracepoint_name_offset() {
     uint32_t offset = 0;
     RETURN_IF_ERROR(kernel_module::get_tracepoint_name_offset(offset));
@@ -618,7 +626,7 @@ KModErr Test_get_module_text_range() {
     std::string module_name = read_any_loaded_module_name();
     if (module_name.empty()) {
         printf("read_any_loaded_module_name result: skipped, /proc/modules not readable\n");
-        return KModErr::ERR_OK;
+        return KModErr::OK;
     }
 
     uint64_t struct_module_ptr = 0;

@@ -10,7 +10,7 @@ testModule 模块目录清单：
 • 安装/卸载回调 Demo (源码)............. module_install_uninstall_cb_demo
 • URL 配置更新 Demo (源码).............. module_update_demo
 • 系统文件伪造 Demo (源码).............. module_fake_system_file
-• 后台服务运行 Demo (源码).............. module_background_service_example
+• 后台服务运行 Demo (源码).............. module_background_service
 
 功能模块：
 ──────────────────────────────
@@ -25,5 +25,5 @@ testModule 模块目录清单：
 • SELinux 防篡改模块（源码）................. module_protect_selinux
 • SurfaceFlinger 策略扩展模块（源码） module_surfaceflinger_sepolicy
 • 修复/data/local/tmp目录 (源码)......... module_repair_data_local_tmp
-• 禁止 SystemHelper 运行 (源码)............. module_ban_systemhelper
+• 禁止SystemHelper运行 (源码)............. module_ban_systemhelper
 ──────────────────────────────

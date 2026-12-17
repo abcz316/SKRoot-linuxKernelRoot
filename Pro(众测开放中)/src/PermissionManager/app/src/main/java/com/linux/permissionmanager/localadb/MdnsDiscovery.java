@@ -89,7 +89,6 @@ public final class MdnsDiscovery {
                 String serviceType = resolvingServiceType;
                 resolvingServiceType = null;
                 log("服务解析超时，跳过并继续下一个");
-                // 解析超时说明手里的端口不可信，丢掉它，避免下次拿过期端口去配对。
                 if (serviceType != null) dropEndpoint(serviceType, "解析超时");
                 resolveNext();
             }

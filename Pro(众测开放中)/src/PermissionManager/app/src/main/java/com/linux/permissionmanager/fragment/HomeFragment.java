@@ -27,6 +27,7 @@ import androidx.fragment.app.Fragment;
 
 import com.linux.permissionmanager.AppConfig;
 import com.linux.permissionmanager.AppSettings;
+import com.linux.permissionmanager.BuildConfig;
 import com.linux.permissionmanager.R;
 import com.linux.permissionmanager.bridge.NativeBridge;
 import com.linux.permissionmanager.helper.GenerateFakeAppDlg;
@@ -41,6 +42,7 @@ import com.linux.permissionmanager.utils.ApkInstallUtils;
 import com.linux.permissionmanager.utils.ClipboardUtils;
 import com.linux.permissionmanager.utils.DialogUtils;
 import com.linux.permissionmanager.utils.FileUtils;
+import com.linux.permissionmanager.utils.ShellUtils;
 
 import org.json.JSONObject;
 
@@ -48,6 +50,7 @@ import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
+import java.util.EnumSet;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
@@ -74,9 +77,7 @@ public class HomeFragment extends Fragment implements View.OnClickListener {
     }
     @Nullable
     @Override
-    public View onCreateView(@NonNull LayoutInflater inflater,
-                             @Nullable ViewGroup container,
-                             @Nullable Bundle savedInstanceState) {
+    public View onCreateView(@NonNull LayoutInflater inflater, @Nullable ViewGroup container, @Nullable Bundle savedInstanceState) {
         return inflater.inflate(R.layout.fragment_home, container, false);
     }
 
@@ -233,8 +234,10 @@ public class HomeFragment extends Fragment implements View.OnClickListener {
             NativeBridge.runRootCmd(mRootKey, "rm -f " + HOTLOAD_SHELL_PATH);
             NativeBridge.runRootCmd(mRootKey, "pm uninstall " + AppConfig.ZYGOTE_PRELOAD_TOOLS_PACKAGE);
         }
-        if(mHotloadMethod == HotloadMethod.CVE_2026_43499 || mHotloadMethod == HotloadMethod.CVE_2026_43284  || mHotloadMethod == HotloadMethod.CVE_2026_98260) {
+        // 安装完成后需要提示软重启的热启动方式
+        if (EnumSet.of(HotloadMethod.CVE_2026_43499, HotloadMethod.CVE_2026_43284, HotloadMethod.CVE_2026_98260, HotloadMethod.CVE_2026_99491).contains(mHotloadMethod)) {
             LocalAdbHelper.stopPairing(mActivity);
+            ShellUtils.stopAllSessions();
             DialogUtils.showCustomDialog(mActivity, "确认", "请问要软重启吗？\n\n提示：当前环境已安装完成！模块也已激活。一般不需要软重启，当使用特殊模块（如改机型）才需要进行软重启。",null,
             "不需要", (dialog, which) -> {
                     dialog.dismiss();
@@ -338,7 +341,7 @@ public class HomeFragment extends Fragment implements View.OnClickListener {
     private void onFakeApkGenerated(String pkgName, String launchActivity, File apk, Runnable dismissConfigDialog) {
         String installer = mActivity.getPackageManager().getInstallerPackageName(pkgName);
         if (TextUtils.isEmpty(installer)) installer = "com.android.vending";
-        String result = NativeBridge.runRootCmd(mRootKey, "pm uninstall " + pkgName + " ; pm install -i \"" + installer + "\" " + apk.getAbsolutePath() + " && echo \"INSTALL_SUCCESS\" && am start -n " + pkgName + "/" + launchActivity);
+        String result = NativeBridge.runRootCmd(mRootKey, "pm uninstall " + pkgName + " ; pm install -i \"" + installer + "\"" + (BuildConfig.DEBUG ? " -t" : "") + " " + apk.getAbsolutePath() + " && echo \"INSTALL_SUCCESS\" && am start -n " + pkgName + "/" + launchActivity);
         if (result != null && result.contains("INSTALL_SUCCESS")) {
             dismissConfigDialog.run();
             DialogUtils.showMsgDlg(mActivity, "提示", "安装成功", null);

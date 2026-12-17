@@ -27,17 +27,17 @@ import java.util.regex.Pattern;
 
 public final class AdbManager {
 
-    // 卡死的 adb server 连 kill-server 都不响应，只能换一个空闲端口绕开。
+    // 僵死的 adb server 连 kill-server 都不响应，只能换端口绕开。
     private static final int PREFERRED_SERVER_PORT = 5038;
     private static volatile int serverPort = PREFERRED_SERVER_PORT;
 
     private static final long DEFAULT_TIMEOUT_SECONDS = 25L;
-    private static final long SHELL_TIMEOUT_SECONDS = 60L;
     private static final int SERVER_PROBE_TIMEOUT_MS = 1_500;
     private static final long KILL_SERVER_TIMEOUT_SECONDS = 3L;
     private static final long RESTART_SERVER_TIMEOUT_SECONDS = 8L;
     private static final long PAIR_TIMEOUT_SECONDS = 12L;
-    // 旧 server 收到 kill 后还要一点时间才释放端口，等不及就会连到正在退出的进程。
+    // 新建 adbkey 时若被超时打断会留下半个文件，配对超时需放宽。
+    private static final long PAIR_NEW_KEY_TIMEOUT_SECONDS = 30L;
     private static final long SERVER_GONE_WAIT_MS = 3_000L;
     private static final String TMP_DIR_NAME = "adb-tmp";
 
@@ -61,6 +61,7 @@ public final class AdbManager {
     private final File adbHome;
     private final File androidUserHome;
     private final File tmpDir;
+    private final AdbKeyStore keyStore;
 
     public AdbManager(Context context) {
         this.context = context.getApplicationContext();
@@ -71,8 +72,9 @@ public final class AdbManager {
         this.adbHome = new File(this.context.getFilesDir(), "adb-home");
         this.androidUserHome = new File(adbHome, ".android");
         this.androidUserHome.mkdirs();
-        // adb server 的日志/临时文件不能放在 cacheDir：系统清缓存会把目录整个删掉。
+        // 不能放 cacheDir：系统清缓存会把目录整个删掉。
         this.tmpDir = adbTmpDir(this.context);
+        this.keyStore = new AdbKeyStore(adbHome, androidUserHome);
     }
 
     private static File adbTmpDir(Context context) {
@@ -92,7 +94,7 @@ public final class AdbManager {
         return adbExecutable.canExecute();
     }
 
-    /** @param host 部分 ROM 的配对服务只监听 wlan 地址，传空则改用 localhost。 */
+    /** @param host 传空则用 localhost：部分 ROM 的配对服务只监听回环地址。 */
     public CommandResult pair(String host, int pairingPort, String pairingCode) throws Exception {
         if (pairingPort <= 0) {
             throw new IllegalArgumentException("配对信息异常，请重试。");
@@ -106,21 +108,23 @@ public final class AdbManager {
         } else if (address.indexOf(':') >= 0) {
             address = "[" + address + "]";
         }
+        List<String> pairArguments = Arrays.asList("pair", address + ":" + pairingPort, pairingCode);
         CommandResult serverResult = startServer();
         if (!serverResult.isSuccess()) {
             return serverResult;
         }
-        CommandResult result = runAdb(
-                Arrays.asList("pair", address + ":" + pairingPort, pairingCode),
-                null,
-                PAIR_TIMEOUT_SECONDS
-        );
-        if (!result.isSuccess() && isLocalServerFailure(result)) {
-            // 本地 server 已经不可用了，不重建的话后面每次配对都会撞同一条坏连接。
-            boolean reset = resetServer();
-            return new CommandResult(result.exitCode, result.output, result.timedOut, reset);
+        long timeout = keyStore.hasKey() ? PAIR_TIMEOUT_SECONDS : PAIR_NEW_KEY_TIMEOUT_SECONDS;
+        CommandResult result = runAdb(pairArguments, null, timeout);
+        if (result.isSuccess() || !isLocalServerFailure(result)) {
+            return result;
         }
-        return result;
+
+        // server 收到配对请求就退出，说明 HOME 下的 adbkey 已写坏（重启手机没用，靠清数据才恢复）；
+        // 清掉重建后换新 server，用同一个配对码再试。
+        keyStore.wipe();
+        boolean reset = resetServer();
+        result = runAdb(pairArguments, null, PAIR_NEW_KEY_TIMEOUT_SECONDS);
+        return new CommandResult(result.exitCode, result.output, result.timedOut, reset);
     }
 
     public CommandResult connect(int connectPort) throws Exception {
@@ -145,12 +149,11 @@ public final class AdbManager {
         return result;
     }
 
-    /** 探活走一次 adb 握手（host:version），能区分端口空着、被占用、server 卡死三种情况。 */
     private CommandResult startServer() throws Exception {
         int port = serverPort;
-        int probe = probeServer(port, SERVER_PROBE_TIMEOUT_MS);
-        if (probe == PROBE_HEALTHY) return new CommandResult(0, "");
-        if (probe == PROBE_UNUSABLE) port = rotateServerPort(port);
+        int probeState = probeServerState(port, SERVER_PROBE_TIMEOUT_MS);
+        if (probeState == PROBE_HEALTHY) return new CommandResult(0, "");
+        if (probeState == PROBE_UNUSABLE) port = rotateServerPort(port);
 
         CommandResult first = runAdb(Arrays.asList("start-server"), null, RESTART_SERVER_TIMEOUT_SECONDS);
         if (isServerReady(port)) return first;
@@ -162,7 +165,7 @@ public final class AdbManager {
     }
 
     private static boolean isServerReady(int port) {
-        return probeServer(port, SERVER_PROBE_TIMEOUT_MS) == PROBE_HEALTHY;
+        return probeServerState(port, SERVER_PROBE_TIMEOUT_MS) == PROBE_HEALTHY;
     }
 
     private static String joinOutput(String first, String second) {
@@ -174,9 +177,8 @@ public final class AdbManager {
     }
 
     /**
-     * 彻底换掉本地 adb server：kill → 等旧进程真正释放端口 → 换新端口 → 重启 → 探活。
-     * 僵死的 server 往往 kill 不掉或者退得很慢，原地重启只会连到正在退出的旧进程，
-     * 表现就是 “protocol fault (couldn't read status length): Success”。
+     * 僵死的 server 往往 kill 不掉或退得很慢，原地重启只会连到正在退出的旧进程，
+     * 表现为 "protocol fault (couldn't read status length)"，必须换端口重建。
      */
     public boolean resetServer() {
         try {
@@ -196,7 +198,7 @@ public final class AdbManager {
     private static void waitForServerGone(int port, long timeoutMs) {
         long deadline = System.currentTimeMillis() + timeoutMs;
         while (System.currentTimeMillis() < deadline) {
-            if (probeServer(port, 300) == PROBE_NO_SERVER) return;
+            if (probeServerState(port, 300) == PROBE_NO_SERVER) return;
             try {
                 Thread.sleep(150L);
             } catch (InterruptedException e) {
@@ -206,7 +208,6 @@ public final class AdbManager {
         }
     }
 
-    /** 只匹配“本地 adb server 这一侧”出问题的输出；远端配对/连接被拒不算。 */
     public static boolean isLocalServerFailure(CommandResult result) {
         if (result == null) return false;
         if (result.timedOut) return true;
@@ -229,33 +230,21 @@ public final class AdbManager {
     public CommandResult killServer() throws Exception {
         CommandResult result = runAdb(Arrays.asList("kill-server"), null, KILL_SERVER_TIMEOUT_SECONDS);
         int port = serverPort;
-        if (probeServer(port, SERVER_PROBE_TIMEOUT_MS) == PROBE_UNUSABLE) {
+        if (probeServerState(port, SERVER_PROBE_TIMEOUT_MS) == PROBE_UNUSABLE) {
             rotateServerPort(port);
         }
         return result;
     }
 
-    public CommandResult executeScriptAsShell(int connectPort, String script, LineCallback lineCallback) throws Exception {
+    /** 会话常驻到 closeAll()，生命周期见 {@link AdbShellSession}；调用前需已完成 connect。 */
+    public AdbShellSession openShellSession(int connectPort, String script, String doneMarker, LineCallback lineCallback, AdbShellSession.FinishCallback callback) throws Exception {
         if (connectPort <= 0) throw new IllegalArgumentException("连接信息异常，请重试。");
         if (script == null || script.trim().isEmpty()) throw new IllegalArgumentException("脚本内容为空");
-
-        CommandResult connectResult = connect(connectPort);
-        String connectText = connectResult.output.toLowerCase(Locale.ROOT);
-        boolean connected = connectResult.isSuccess() && (connectText.contains("connected to") || connectText.contains("already connected"));
-        if (!connected) {
-            emitLines(lineCallback, connectResult.output);
-            return connectResult;
-        }
-
-        String scriptInput = script.endsWith("\n") ? script : script + "\n";
-        return runAdb(Arrays.asList("-s", "localhost:" + connectPort, "shell", "sh", "-s"), scriptInput, SHELL_TIMEOUT_SECONDS, lineCallback);
+        Process process = startAdbProcess(Arrays.asList("-s", "localhost:" + connectPort, "shell", "sh", "-s"));
+        return AdbShellSession.start(process, script, doneMarker, lineCallback, callback);
     }
 
-    private CommandResult runAdb(List<String> adbArguments, String standardInput, long timeoutSeconds) throws Exception {
-        return runAdb(adbArguments, standardInput, timeoutSeconds, null);
-    }
-
-    private CommandResult runAdb(List<String> adbArguments, String standardInput, long timeoutSeconds, LineCallback lineCallback) throws Exception {
+    private Process startAdbProcess(List<String> adbArguments) throws Exception {
         if (!isAvailable()) throw new IllegalStateException("缺少运行组件，请重新安装本APP。");
         int port = serverPort;
         List<String> command = new ArrayList<>();
@@ -271,11 +260,14 @@ public final class AdbManager {
         environment.put("ANDROID_USER_HOME", androidUserHome.getAbsolutePath());
         environment.put("TMPDIR", tmpDir.getAbsolutePath());
         environment.put("ADB_MDNS_AUTO_CONNECT", "0");
-        // server 侧 mDNS 与配对无关（地址由 APP 的 NsdManager 解析），关掉可减少 server 启动失败点。
+        // 地址由 APP 的 NsdManager 解析，server 侧 mDNS 只会多一个启动失败点。
         environment.put("ADB_MDNS", "0");
+        return processBuilder.start();
+    }
 
-        Process process = processBuilder.start();
-        FutureTask<String> outputTask = new FutureTask<>(() -> readOutput(process.getInputStream(), lineCallback));
+    private CommandResult runAdb(List<String> adbArguments, String standardInput, long timeoutSeconds) throws Exception {
+        Process process = startAdbProcess(adbArguments);
+        FutureTask<String> outputTask = new FutureTask<>(() -> readOutput(process.getInputStream()));
         Thread outputThread = new Thread(outputTask, "LocalAdb-OutputReader");
         outputThread.setDaemon(true);
         outputThread.start();
@@ -320,7 +312,7 @@ public final class AdbManager {
         }
     }
 
-    private static int probeServer(int port, int timeoutMs) {
+    private static int probeServerState(int port, int timeoutMs) {
         if (port <= 0) return PROBE_NO_SERVER;
         boolean reachable = false;
         for (InetAddress address : loopbackAddresses()) {
@@ -404,7 +396,6 @@ public final class AdbManager {
         }
     }
 
-    // 日志以追加方式写到 $TMPDIR/adb.<uid>.log，要取最后一次 “--- adb starting ---” 之后的内容。
     public static String describeServerStartFailure(Context context, String output) {
         String detail = serverFailureDetail(context, output, 300);
         if (detail.isEmpty()) return "";
@@ -462,6 +453,7 @@ public final class AdbManager {
         return fallback.isFile() ? fallback : null;
     }
 
+    // server 日志是追加写的，只取最后一次 “--- adb starting” 之后的内容。
     private static String readLastServerLogBlock(File file) {
         if (file == null) return "";
         try (RandomAccessFile reader = new RandomAccessFile(file, "r")) {
@@ -522,28 +514,6 @@ public final class AdbManager {
         }
     }
 
-    private static void emitLines(LineCallback lineCallback, String output) {
-        if (lineCallback == null || output == null || output.isEmpty()) return;
-        for (String line : output.split("\n")) {
-            lineCallback.onLine(line);
-        }
-    }
-
-    private String readOutput(InputStream inputStream, LineCallback lineCallback) throws Exception {
-        if (lineCallback == null) return readOutput(inputStream);
-        StringBuilder output = new StringBuilder();
-        try (BufferedReader reader = new BufferedReader(new InputStreamReader(inputStream, StandardCharsets.UTF_8))) {
-            String line;
-            while ((line = reader.readLine()) != null) {
-                if (output.length() < 256 * 1024) {
-                    output.append(line).append('\n');
-                }
-                lineCallback.onLine(line);
-            }
-        }
-        return output.toString().trim();
-    }
-
     private String readOutput(InputStream inputStream) throws Exception {
         StringBuilder output = new StringBuilder();
         try (BufferedReader reader = new BufferedReader(new InputStreamReader(inputStream, StandardCharsets.UTF_8))) {
@@ -562,9 +532,9 @@ public final class AdbManager {
     public static final class CommandResult {
         public final int exitCode;
         public final String output;
-        /** 本地超时收尾时 adb 侧可能仍有未完成的请求。 */
+        /** 本地超时收尾时，adb 侧可能仍有未完成的请求。 */
         public final boolean timedOut;
-        /** 本次失败后已强制重建本地 adb server，用户需要重新取配对码。 */
+        /** 失败后已强制重建本地 adb server，用户需重新取配对码。 */
         public final boolean serverReset;
 
         CommandResult(int exitCode, String output) {

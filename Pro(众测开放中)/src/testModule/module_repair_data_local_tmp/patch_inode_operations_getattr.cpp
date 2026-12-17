@@ -51,25 +51,30 @@ KModErr PatchInodeOperationsGetattr::patch_inode_operations_getattr(uint32_t kst
 	// 生成Hook func汇编命令
 	aarch64_asm_ctx asm_ctx = init_aarch64_asm();
 	auto a = asm_ctx.assembler();
-	Label L_end = a->newLabel();
+	Label L_finish = a->newLabel();
 	// 这里下面是内核态要运行的指令
 	kernel_module::arm64_before_hook_start(a);
-
 	{
 		RegProtectGuard r(a, x_kstat);
 		kernel_module::arm64_emit_call_original(a);
 	}
-	a->cbnz(w0, L_end);
-	aarch64_asm_mov_x(a, x10, (uint32_t)kstat_ino_offset);
-	a->add(x10, x_kstat, x10);
-	a->ldr(x11, ptr(x10)); // current ino
-	
-	aarch64_asm_mov_x(a, x12, (uint32_t)old_ino);
-	a->cmp(x11, x12);
-	a->b(CondCode::kNE, L_end);
-	aarch64_asm_mov_x(a, x12, new_ino);
-	a->str(x12, ptr(x10));
-	a->bind(L_end);
+	a->cbnz(w0, L_finish);
+	// 占满 x0~x9，临时寄存器从 x10 开始分配。
+	IdleRegPool pool = IdleRegPool::make(x0, x1, x2, x3, x4, x5, x6, x7, x8, x9);
+	GpX xAddr = pool.acquireX(); // x10
+	GpX xIno = pool.acquireX();  // x11
+	GpX xCmp = pool.acquireX();  // x12
+
+	aarch64_asm_mov_x(a, xAddr, (uint32_t)kstat_ino_offset);
+	a->add(xAddr, x_kstat, xAddr);
+	a->ldr(xIno, ptr(xAddr)); // current ino
+
+	aarch64_asm_mov_x(a, xCmp, (uint32_t)old_ino);
+	a->cmp(xIno, xCmp);
+	a->b(CondCode::kNE, L_finish);
+	aarch64_asm_mov_x(a, xCmp, new_ino);
+	a->str(xCmp, ptr(xAddr));
+	a->bind(L_finish);
 	kernel_module::arm64_before_hook_end(a, false); // 已经执行过了，不再跳回原函数了
 	return patch_kernel_before_hook(m_inode_operations_getattr, a);
 }

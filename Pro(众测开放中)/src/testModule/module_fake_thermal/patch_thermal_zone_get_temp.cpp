@@ -45,48 +45,57 @@ KModErr PatchThermalZoneGetTemp::patch_thermal_zone_get_temp() {
 	auto a = asm_ctx.assembler();
 	Label L_end = a->newLabel();
 	kernel_module::arm64_before_hook_start(a);
+	// 占满 x0~x9，临时寄存器从 x10 开始分配。
+	IdleRegPool pool = IdleRegPool::make(x0, x1, x2, x3, x4, x5, x6, x7, x8, x9);
+	GpX xRealTemp = pool.acquireX(); // x10
+	GpX xTmp = pool.acquireX();      // x11
+	GpX xFakeTemp = pool.acquireX(); // x12
+	GpW wRealTemp = w(xRealTemp.id());
+	GpW wTmp = w(xTmp.id());
+	GpW wFakeTemp = w(xFakeTemp.id());
+
 	{
 		RegProtectGuard g1(a, x1);
 		kernel_module::arm64_emit_call_original(a); // 手动调用一次内核原始获取温度函数。
 	}
 	a->cbnz(w0, L_end); // 返回值非0，代表不成功，则直接结束。
 
-	a->ldr(w10, ptr(x1)); // 读取内核即将要输出的温度。
-	
-	aarch64_asm_mov_w(a, w11, 30000); // 低温区放行
-	a->cmp(w10, w11);
+	a->ldr(wRealTemp, ptr(x1)); // 读取内核即将要输出的温度。
+
+	aarch64_asm_mov_w(a, wTmp, 30000); // 低温区放行
+	a->cmp(wRealTemp, wTmp);
 	a->b(CondCode::kLE, L_end);
 
-	aarch64_asm_mov_w(a, w11, 95000); // 熔断保护 (通用版底线 95度)
-	a->cmp(w10, w11);
+	aarch64_asm_mov_w(a, wTmp, 95000); // 熔断保护 (通用版底线 95度)
+	a->cmp(wRealTemp, wTmp);
 	a->b(CondCode::kGE, L_end);
 
 	// 精细化系数 0.30 (30%)
-    // 逻辑：(Real - 30) * 0.30 + 30
-    // 效果：95度(真实) -> 59.1度(伪装)。
-    // 这是一个巧妙的数值：平时奔放，极限时触发轻度温控保护主板。
-    // int fake = 30000 + ((real - 30000) * 30 / 100);
-	// kernel_module::export_symbol::printk(a, err, "[!!!] thermal_zone_get_temp real val: %d\n", w10);
+	// 逻辑：(Real - 30) * 0.30 + 30
+	// 效果：95度(真实) -> 59.1度(伪装)。
+	// 这是一个巧妙的数值：平时奔放，极限时触发轻度温控保护主板。
+	// int fake = 30000 + ((real - 30000) * 30 / 100);
+	// kernel_module::export_symbol::printk(a, err, "[!!!] thermal_zone_get_temp real val: %d\n", wRealTemp);
 
 	// (real - 30000)
-	aarch64_asm_mov_w(a, w11, 30000);
-	a->sub(w12, w10, w11);
+	aarch64_asm_mov_w(a, wTmp, 30000);
+	a->sub(wFakeTemp, wRealTemp, wTmp);
 
 	// (real - 30000) * 30
-	aarch64_asm_mov_w(a, w11, 30);
-	a->mul(w12, w12, w11);
+	aarch64_asm_mov_w(a, wTmp, 30);
+	a->mul(wFakeTemp, wFakeTemp, wTmp);
 
 	// (real - 30000) * 30 / 100
-	aarch64_asm_mov_w(a, w11, 100);
-	a->sdiv(w12, w12, w11);
+	aarch64_asm_mov_w(a, wTmp, 100);
+	a->sdiv(wFakeTemp, wFakeTemp, wTmp);
 
 	// 30000 + ((real - 30000) * 30 / 100)
-	aarch64_asm_mov_w(a, w11, 30000);
-	a->add(w12, w12, w11);
-	
-	// kernel_module::export_symbol::printk(a, err, "[!!!] thermal_zone_get_temp fake val: %d\n", w12);
+	aarch64_asm_mov_w(a, wTmp, 30000);
+	a->add(wFakeTemp, wFakeTemp, wTmp);
 
-	a->str(w12, ptr(x1));
+	// kernel_module::export_symbol::printk(a, err, "[!!!] thermal_zone_get_temp fake val: %d\n", wFakeTemp);
+
+	a->str(wFakeTemp, ptr(x1));
 
 	a->bind(L_end);
 	kernel_module::arm64_before_hook_end(a, false);

@@ -23,15 +23,15 @@ PatchBase::PatchBase(const PatchBase& other)
 
 PatchBase::~PatchBase() {}
 
-void PatchBase::emit_get_euid_to_w11(Assembler* a, Label on_error) {
+void PatchBase::emit_get_euid(Assembler* a, GpX x_uid, Label on_error) {
 	Label local_end;
 	if (!on_error.isValid()) {
 		local_end = a->newLabel();
 		on_error = local_end;
 	}
-	kernel_module::export_symbol::get_current(a, x11, on_error);
-	a->ldr(x11, ptr(x11, m_cred_offset));
-	a->ldr(w11, ptr(x11, m_euid_offset)); // 读euid就够了
+	kernel_module::export_symbol::get_current(a, x_uid, on_error);
+	a->ldr(x_uid, ptr(x_uid, m_cred_offset));
+	a->ldr(w(x_uid.id()), ptr(x_uid, m_euid_offset)); // 读euid就够了
 	if (local_end.isValid()) {
 		a->bind(local_end);
 	}
@@ -69,24 +69,17 @@ void PatchBase::emit_uid_to_appid(Assembler* a, GpW w_uid, GpW w_tmp1, GpW w_tmp
 	a->bind(label_appid_ready);
 }
 
-void PatchBase::emit_match_current_appid_to_x10(Assembler* a, uint32_t target_uid) {
-	Label label_end = a->newLabel();
+void PatchBase::emit_match_current_appid(Assembler* a, GpX x_uid, GpW w_tmp1, GpW w_tmp2, GpW w_appid, uint32_t target_uid, Label label_not_match) {
+	// 读当前任务 euid 到 x_uid；失败时跳到调用方的 label_not_match。
+	emit_get_euid(a, x_uid, label_not_match);
 
-	a->mov(x10, Imm(0));
+	// 解析 appId = euid % 100000，结果保留在 w_appid。
+	emit_uid_to_appid(a, w(x_uid.id()), w_tmp1, w_tmp2, w_appid);
 
-	// 读当前任务 euid 到 w11。
-	emit_get_euid_to_w11(a, label_end);
-
-	// 解析 appId = euid % 100000，w11 = euid，w12/w13 作中转，结果保留在 w14。
-	emit_uid_to_appid(a, w11, w12, w13, w14);
-
-	// 与目标 appId（忽略 userId）比较。
-	aarch64_asm_mov_w(a, w13, target_uid % MAX_ANDROID_APPID);
-	a->cmp(w14, w13);
-	a->b(CondCode::kNE, label_end);
-
-	a->mov(x10, Imm(1));
-	a->bind(label_end);
+	// 与目标 appId（忽略 userId）比较，不匹配则跳到调用方的 label_not_match。
+	aarch64_asm_mov_w(a, w_tmp2, target_uid % MAX_ANDROID_APPID);
+	a->cmp(w_appid, w_tmp2);
+	a->b(CondCode::kNE, label_not_match);
 }
 
 KModErr PatchBase::patch_kernel_before_hook(uint64_t kaddr, const Assembler* a) {

@@ -1067,6 +1067,30 @@ inline void security_secctx_to_secid(Assembler* a, KModErr& out_err, GpX secdata
 	out_err = CallHelper::callNameAuto(a, "security_secctx_to_secid", NeedReturnX0::Yes, secdata, seclen, secid);
 }
 
+inline void security_secid_to_secctx(Assembler* a, KModErr& out_err, GpW secid, GpX secdata, GpX seclen) {
+	out_err = CallHelper::callNameAuto(a, "security_secid_to_secctx", NeedReturnX0::Yes, secid, secdata, seclen);
+}
+
+inline void security_secid_to_secctx(Assembler* a, KModErr& out_err, uint32_t secid, GpX secdata, GpX seclen) {
+	out_err = CallHelper::callNameAuto(a, "security_secid_to_secctx", NeedReturnX0::Yes, secid, secdata, seclen);
+}
+
+inline void security_secid_to_secctx(Assembler* a, KModErr& out_err, uint32_t secid, uint64_t secdata, uint64_t seclen) {
+	out_err = CallHelper::callNameAuto(a, "security_secid_to_secctx", NeedReturnX0::Yes, secid, secdata, seclen);
+}
+
+inline void security_release_secctx(Assembler* a, KModErr& out_err, GpX secdata, GpW seclen) {
+	out_err = CallHelper::callNameAuto(a, "security_release_secctx", NeedReturnX0::Yes, secdata, seclen);
+}
+
+inline void security_release_secctx(Assembler* a, KModErr& out_err, GpX secdata, uint32_t seclen) {
+	out_err = CallHelper::callNameAuto(a, "security_release_secctx", NeedReturnX0::Yes, secdata, seclen);
+}
+
+inline void security_release_secctx(Assembler* a, KModErr& out_err, uint64_t secdata, uint32_t seclen) {
+	out_err = CallHelper::callNameAuto(a, "security_release_secctx", NeedReturnX0::Yes, secdata, seclen);
+}
+
 inline void prepare_kernel_cred(Assembler* a, KModErr& out_err, GpX daemon) {
 	out_err = CallHelper::callNameAuto(a, "prepare_kernel_cred", NeedReturnX0::Yes, daemon);
 }
@@ -1083,8 +1107,16 @@ inline KModErr prepare_kernel_cred(uint64_t daemon_task, uint64_t& out_struct_cr
 	}, out_struct_cred);
 }
 
+inline void prepare_creds(Assembler* a, KModErr& out_err) {
+	out_err = CallHelper::callNameAuto(a, "prepare_creds", NeedReturnX0::Yes);
+}
+
 inline void commit_creds(Assembler* a, KModErr& out_err, GpX _new) {
 	out_err = CallHelper::callNameAuto(a, "commit_creds", NeedReturnX0::Yes, _new);
+}
+
+inline void abort_creds(Assembler* a, KModErr& out_err, GpX _new) {
+	out_err = CallHelper::callNameAuto(a, "abort_creds", NeedReturnX0::No, _new);
 }
 
 inline void vmap(Assembler* a, KModErr& out_err, GpX pages, GpW count, GpX flags, GpX prot) {
@@ -1176,6 +1208,50 @@ inline void btf_name_by_offset(Assembler* a, KModErr& out_err, GpX btf, uint32_t
 inline void btf_name_by_offset(Assembler* a, KModErr& out_err, uint64_t btf, uint32_t name_off) {
 	RETURN_ERR_IF_KERNEL_VERSION_LESS("5.10.0");
 	out_err = CallHelper::callNameAuto(a, "btf_name_by_offset", NeedReturnX0::Yes, btf, name_off);
+}
+}
+
+namespace linux_older {
+inline void dup_fd(Assembler* a, KModErr& out_err, GpX oldf, GpX errorp) {
+	RETURN_ERR_IF_KERNEL_VERSION_AT_LEAST("5.9.0");
+	out_err = CallHelper::callNameAuto(a, "dup_fd", NeedReturnX0::Yes, oldf, errorp);
+}
+
+inline void dup_fd(Assembler* a, KModErr& out_err, uint64_t oldf, uint64_t errorp) {
+	RETURN_ERR_IF_KERNEL_VERSION_AT_LEAST("5.9.0");
+	out_err = CallHelper::callNameAuto(a, "dup_fd", NeedReturnX0::Yes, oldf, errorp);
+}
+}
+
+namespace linux_above_5_9_0 {
+inline void dup_fd(Assembler* a, KModErr& out_err, GpX oldf, GpW max_fds, GpX errorp) {
+	RETURN_ERR_IF_KERNEL_VERSION_LESS("5.9.0");
+	RETURN_ERR_IF_KERNEL_VERSION_AT_LEAST("6.12.0");
+	out_err = CallHelper::callNameAuto(a, "dup_fd", NeedReturnX0::Yes, oldf, max_fds, errorp);
+}
+
+inline void dup_fd(Assembler* a, KModErr& out_err, GpX oldf, uint32_t max_fds, GpX errorp) {
+	RETURN_ERR_IF_KERNEL_VERSION_LESS("5.9.0");
+	RETURN_ERR_IF_KERNEL_VERSION_AT_LEAST("6.12.0");
+	out_err = CallHelper::callNameAuto(a, "dup_fd", NeedReturnX0::Yes, oldf, max_fds, errorp);
+}
+
+inline void dup_fd(Assembler* a, KModErr& out_err, uint64_t oldf, uint32_t max_fds, uint64_t errorp) {
+	RETURN_ERR_IF_KERNEL_VERSION_LESS("5.9.0");
+	RETURN_ERR_IF_KERNEL_VERSION_AT_LEAST("6.12.0");
+	out_err = CallHelper::callNameAuto(a, "dup_fd", NeedReturnX0::Yes, oldf, max_fds, errorp);
+}
+}
+
+namespace linux_above_6_12_0 {
+inline void dup_fd(Assembler* a, KModErr& out_err, GpX oldf, GpX punch_hole) {
+	RETURN_ERR_IF_KERNEL_VERSION_LESS("6.12.0");
+	out_err = CallHelper::callNameAuto(a, "dup_fd", NeedReturnX0::Yes, oldf, punch_hole);
+}
+
+inline void dup_fd(Assembler* a, KModErr& out_err, uint64_t oldf, uint64_t punch_hole) {
+	RETURN_ERR_IF_KERNEL_VERSION_LESS("6.12.0");
+	out_err = CallHelper::callNameAuto(a, "dup_fd", NeedReturnX0::Yes, oldf, punch_hole);
 }
 }
 

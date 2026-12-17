@@ -36,7 +36,8 @@ Java_com_android_zygotepreloadtools_bridge_NativeBridge_testSkrootBasics(JNIEnv*
     stringstream sstr;
     string info;
     KModErr err = test_skroot_basics(strRootKey.c_str(), basicItem, info);
-    sstr << info.c_str() << "\n";
+    sstr << info.c_str();
+    if (!info.empty() && info.back() != '\n') sstr << "\n";
     sstr << "Test " << strItem.c_str() <<": " << to_string(err).c_str();
     return env->NewStringUTF(sstr.str().c_str());
 }

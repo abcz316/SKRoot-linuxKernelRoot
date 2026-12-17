@@ -432,13 +432,29 @@ void security_secctx_to_secid(Assembler* a, KModErr& out_err, GpX secdata, GpW s
 void security_secctx_to_secid(Assembler* a, KModErr& out_err, GpX secdata, uint32_t seclen, GpX secid);
 void security_secctx_to_secid(Assembler* a, KModErr& out_err, GpX secdata, uint32_t seclen, uint64_t secid);
 
+// 原型：int security_secid_to_secctx(u32 secid, char **secdata, u32 *seclen); 返回值为 W0 寄存器
+void security_secid_to_secctx(Assembler* a, KModErr& out_err, GpW secid, GpX secdata, GpX seclen);
+void security_secid_to_secctx(Assembler* a, KModErr& out_err, uint32_t secid, GpX secdata, GpX seclen);
+void security_secid_to_secctx(Assembler* a, KModErr& out_err, uint32_t secid, uint64_t secdata, uint64_t seclen);
+
+// 原型：void security_release_secctx(char *secdata, u32 seclen) 无返回值
+void security_release_secctx(Assembler* a, KModErr& out_err, GpX secdata, GpW seclen);
+void security_release_secctx(Assembler* a, KModErr& out_err, GpX secdata, uint32_t seclen);
+void security_release_secctx(Assembler* a, KModErr& out_err, uint64_t secdata, uint32_t seclen);
+
 // 原型：struct cred *prepare_kernel_cred(struct task_struct *daemon); 返回值为 X0 寄存器
 void prepare_kernel_cred(Assembler* a, KModErr& out_err, GpX daemon);
 // prepare_kernel_cred (外部封装版本)：结果写入 out_struct_cred（失败为 0），返回值为 OK 代表执行成功
 KModErr prepare_kernel_cred(uint64_t daemon_task, uint64_t& out_struct_cred);
 
+// 原型：struct cred *prepare_creds(void); 返回值为 X0 寄存器
+void prepare_creds(Assembler* a, KModErr& out_err);
+
 // 原型：int commit_creds(struct cred *new); 返回值为 W0 寄存器
 void commit_creds(Assembler* a, KModErr& out_err, GpX _new);
+
+// 原型：void abort_creds(struct cred *new); 无返回值
+void abort_creds(Assembler* a, KModErr& out_err, GpX _new);
 
 // 原型：void *vmap(struct page **pages, unsigned int count, unsigned long flags, pgprot_t prot); 返回值为 X0 寄存器
 void vmap(Assembler* a, KModErr& out_err, GpX pages, GpW count, GpX flags, GpX prot);
@@ -490,6 +506,29 @@ void btf_find_by_name_kind(Assembler* a, KModErr& out_err, uint64_t btf, GpX nam
 void btf_name_by_offset(Assembler* a, KModErr& out_err, GpX btf, GpW name_off);
 void btf_name_by_offset(Assembler* a, KModErr& out_err, GpX btf, uint32_t name_off);
 void btf_name_by_offset(Assembler* a, KModErr& out_err, uint64_t btf, uint32_t name_off);
+}
+
+namespace linux_older {
+// 原型：struct files_struct *dup_fd(struct files_struct *oldf, int *errorp); 返回值为 X0 寄存器
+void dup_fd(Assembler* a, KModErr& out_err, GpX oldf, GpX errorp);
+void dup_fd(Assembler* a, KModErr& out_err, uint64_t oldf, uint64_t errorp);
+}
+
+namespace linux_above_5_9_0 {
+// 原型：struct files_struct *dup_fd(struct files_struct *oldf, unsigned int max_fds, int *errorp); 返回值为 X0 寄存器
+void dup_fd(Assembler* a, KModErr& out_err, GpX oldf, GpW max_fds, GpX errorp);
+void dup_fd(Assembler* a, KModErr& out_err, GpX oldf, uint32_t max_fds, GpX errorp);
+void dup_fd(Assembler* a, KModErr& out_err, uint64_t oldf, uint32_t max_fds, uint64_t errorp);
+}
+
+namespace linux_above_6_12_0 {
+// 原型：struct files_struct *dup_fd(struct files_struct *oldf, struct fd_range *punch_hole); 返回值为 X0 寄存器
+struct FdRange {
+    uint32_t from;
+    uint32_t to;
+};
+void dup_fd(Assembler* a, KModErr& out_err, GpX oldf, GpX punch_hole);
+void dup_fd(Assembler* a, KModErr& out_err, uint64_t oldf, uint64_t punch_hole);
 }
 
 } // namespace export_symbol

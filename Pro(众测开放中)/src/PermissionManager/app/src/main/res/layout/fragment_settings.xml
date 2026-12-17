@@ -236,7 +236,8 @@
                     android:id="@+id/core_update_block"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:orientation="vertical"
+                    android:orientation="horizontal"
+                    android:gravity="center_vertical"
                     android:visibility="gone"
                     android:layout_marginBottom="10dp">
 
@@ -247,51 +248,51 @@
                         android:text="发现新版本：vX.X.X"
                         android:textSize="14sp"
                         android:textStyle="bold"
-                        android:textColor="@android:color/holo_red_dark"
-                        android:layout_marginBottom="4dp" />
+                        android:textColor="@android:color/holo_red_dark" />
 
-                    <LinearLayout
+                    <TextView
+                        android:id="@+id/core_update_download_tv"
+                        android:layout_marginLeft="12dp"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:orientation="horizontal">
-
-                        <TextView
-                            android:id="@+id/core_update_changelog_tv"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:text="查看更新日志"
-                            android:textSize="13sp"
-                            android:textColor="?attr/colorAccent"
-                            android:textStyle="bold"
-                            android:clickable="true"
-                            android:focusable="true"
-                            android:foreground="?attr/selectableItemBackgroundBorderless" />
-
-                        <TextView
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:text="  |  "
-                            android:textSize="13sp" />
-
-                        <TextView
-                            android:id="@+id/core_update_download_tv"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:text="点击开始下载"
-                            android:textSize="13sp"
-                            android:textColor="?attr/colorAccent"
-                            android:textStyle="bold"
-                            android:clickable="true"
-                            android:focusable="true"
-                            android:foreground="?attr/selectableItemBackgroundBorderless" />
-                    </LinearLayout>
+                        android:text="点击开始下载"
+                        android:textSize="13sp"
+                        android:textColor="#1E88E5"
+                        android:textStyle="bold"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:foreground="?attr/selectableItemBackgroundBorderless" />
                 </LinearLayout>
 
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:orientation="horizontal"
-                    android:layout_marginBottom="10dp">
+                    android:layout_marginBottom="4dp">
+
+                    <TextView
+                        android:textSize="13sp"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="更新日志：" />
+
+                    <TextView
+                        android:id="@+id/changelog_tv"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:textSize="13sp"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:textColor="#1E88E5"
+                        android:foreground="?attr/selectableItemBackgroundBorderless"
+                        android:text="更新日志.txt" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal"
+                    android:layout_marginBottom="4dp">
 
                     <TextView
                         android:textSize="13sp"
@@ -316,7 +317,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:orientation="horizontal"
-                    android:layout_marginBottom="4dp">
+                    android:layout_marginBottom="2dp">
                     <TextView
                         android:textSize="13sp"
                         android:layout_width="wrap_content"

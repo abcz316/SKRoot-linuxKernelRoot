@@ -24,27 +24,31 @@ KModErr PatchMtkHbtFilldir64::generate_hook_fake_filldir64(const std::set<std::s
 	Label L_allow_visible = a->newLabel();
 	
 	aarch64_asm_bit_c(a);
+	// 占满 x0~x9，临时寄存器从 x10 开始分配。
+	IdleRegPool pool = IdleRegPool::make(x0, x1, x2, x3, x4, x5, x6, x7, x8, x9);
+	GpX xTask = pool.acquireX(); // x10
+	GpX xTmp = pool.acquireX();  // x11
+
 	// 比较进程名，放行白名单进程名。
-	emit_check_current_allow_visible_to_x10(a);
-	a->cbnz(x10, L_allow_visible);
+	emit_check_current_allow_visible(a, L_allow_visible);
 
 	// 按目录名称隐藏
 	for (size_t i = 0; i < hide_names.size(); ++i) {
 		Label L_next = a->newLabel();
 
 		const auto& dir_name = hide_names[i];
-		aarch64_asm_mov_w(a, w11, dir_name.length());
-		a->cmp(w2_namelen, w11);
+		aarch64_asm_mov_w(a, w(xTask.id()), dir_name.length());
+		a->cmp(w2_namelen, w(xTask.id()));
 		a->b(CondCode::kNE, L_next); //下一个
 
 		// memcmp key
-		aarch64_asm_set_x_cstr_ptr(a, x12, dir_name);
+		aarch64_asm_set_x_cstr_ptr(a, xTmp, dir_name);
 		{
 			RegProtectGuard g1(a, x0);
-			kernel_module::string_ops::kmemcmp(a, x1_name, x12, x11);
-			a->mov(x11, x0);
+			kernel_module::string_ops::kmemcmp(a, x1_name, xTmp, xTask);
+			a->mov(xTask, x0);
 		}
-		a->cbnz(x11, L_next); //不相等，下一个
+		a->cbnz(xTask, L_next); //不相等，下一个
 
 		// 隐藏文件夹的返回
 		if (kernel_module::is_kernel_version_less("6.1.0")) {
@@ -55,12 +59,12 @@ KModErr PatchMtkHbtFilldir64::generate_hook_fake_filldir64(const std::set<std::s
 		a->ret(x30); // 因为这里是手写裸函数，所以直接返回
 		a->bind(L_next);
 	}
-	
+
 	// 按完整路径隐藏
 	for (size_t i = 0; i < hide_inos.size(); ++i) {
 		Label L_next = a->newLabel();
-		aarch64_asm_mov_x(a, x11, hide_inos[i]);
-		a->cmp(x4_ino, x11);
+		aarch64_asm_mov_x(a, xTask, hide_inos[i]);
+		a->cmp(x4_ino, xTask);
 		a->b(CondCode::kNE, L_next); //下一个
 
 		// 隐藏文件夹的返回
@@ -72,10 +76,10 @@ KModErr PatchMtkHbtFilldir64::generate_hook_fake_filldir64(const std::set<std::s
 		a->ret(x30); // 因为这里是手写裸函数，所以直接返回
 		a->bind(L_next);
 	}
-	
+
 	a->bind(L_allow_visible);
-	aarch64_asm_mov_x(a, x10, m_hbt_filldir64);
-	a->br(x10); //跳转到原始函数
+	aarch64_asm_mov_x(a, xTmp, m_hbt_filldir64);
+	a->br(xTmp); //跳转到原始函数
 	std::vector<uint8_t> shellcode = aarch64_asm_to_bytes(a);
 	RETURN_IF_ERROR(create_kcfi_kernel_function(m_hbt_filldir64, shellcode, out_func_kaddr));
 	return KModErr::OK;

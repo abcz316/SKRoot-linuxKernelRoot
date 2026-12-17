@@ -50,50 +50,59 @@ KModErr PatchBlkdevOpen::patch_blkdev_open(const std::vector<block_device::DevNo
 	KModErr err = KModErr::ERR_MODULE_ASM;
 	GpX x0_inode = x0;
 	GpX x1_flip = x1;
-	GpX x15_flag = x15;
-
-	// std::vector<std::string> hide_dirs(hide_dir_list.begin(), hide_dir_list.end());
+	// 占满 x0~x9，临时寄存器从 x10 开始分配。
+	IdleRegPool pool = IdleRegPool::make(x0, x1, x2, x3, x4, x5, x6, x7, x8, x9);
+	GpX xTask = pool.acquireX(); // x10
+	GpX xTmp = pool.acquireX();  // x11
+	GpX xCmp = pool.acquireX();  // x12
+	GpW wTask = w(xTask.id());
+	GpW wTmp = w(xTmp.id());
+	GpW wCmp = w(xCmp.id());
 
 	// 生成Hook func汇编命令
 	aarch64_asm_ctx asm_ctx = init_aarch64_asm();
 	auto a = asm_ctx.assembler();
-	Label L_entry = a->newLabel();
+	Label L_do_protect_check = a->newLabel();
 	Label L_normal = a->newLabel();
 	Label L_not_allow = a->newLabel();
 
 	//这里下面是内核态要运行的指令
 	kernel_module::arm64_before_hook_start(a);
-	
-	emit_check_current_comm_name_to_x10(a, test_comm);
-	a->cbnz(x10, L_entry); // 测试程序，主动拦截。
 
-	aarch64_asm_mov_x(a, x11, control_kaddr);
-	a->ldrb(w11, ptr(x11));
-	a->cbz(w11, L_normal);
+	// 比较进程名，测试程序主动拦截。
+	emit_check_current_comm_name(a, test_comm, L_do_protect_check);
 
-	a->bind(L_entry);
-	a->ldr(w11, ptr(x1_flip, off.file_f_mode));
-	a->tbz(w11, FMODE_WRITE_BIT, L_normal); // no write
+	aarch64_asm_mov_x(a, xTmp, control_kaddr);
+	a->ldrb(wTmp, ptr(xTmp));
+	a->cbz(wTmp, L_normal);
+
+	// 进入保护检查：先判断写打开，再判断是否为受保护设备。
+	a->bind(L_do_protect_check);
+	a->ldr(wTmp, ptr(x1_flip, off.file_f_mode));
+	a->tbz(wTmp, FMODE_WRITE_BIT, L_normal); // no write
 
 	// check inode->i_rdev
-	aarch64_asm_mov_w(a, w11, off.inode_i_rdev);
-	a->add(x12, x0_inode, x11);
-	a->ldr(w11, ptr(x12)); // ARM64 Linux内核里inode->i_rdev是32位。
+	aarch64_asm_mov_w(a, wTask, off.inode_i_rdev);
+	a->add(xTmp, x0_inode, xTask);
+	a->ldr(wTask, ptr(xTmp)); // ARM64 Linux内核里inode->i_rdev是32位。
 
 	for (auto& k_rdev: kernel_rdev_set) {
-		aarch64_asm_mov_w(a, w12, k_rdev);
-		a->cmp(w11, w12);
+		aarch64_asm_mov_w(a, wCmp, k_rdev);
+		a->cmp(wTask, wCmp);
 		a->b(CondCode::kEQ, L_not_allow);
 	}
-	a->b(L_normal);
+
+	// 未命中保护设备，正常放行。
+	a->bind(L_normal);
+	kernel_module::arm64_before_hook_end(a, true); // 正常返回
 
 	a->bind(L_not_allow);
 
 	// DEBUG:
 	// uint32_t pid_offset = 0;
 	// uint32_t comm_offset = 0;
-    // kernel_module::get_task_struct_pid_offset(pid_offset);
-    // kernel_module::get_task_struct_comm_offset(comm_offset);
+	// kernel_module::get_task_struct_pid_offset(pid_offset);
+	// kernel_module::get_task_struct_comm_offset(comm_offset);
 	// kernel_module::export_symbol::get_current(a, x10);
 	// aarch64_asm_mov_x(a, x11, pid_offset);
 	// a->add(x11, x10, x11);
@@ -103,14 +112,11 @@ KModErr PatchBlkdevOpen::patch_blkdev_open(const std::vector<block_device::DevNo
 	// aarch64_asm_mov_w(a, w13, off.inode_i_rdev);
 	// a->add(x13, x0_inode, x13);
 	// a->ldr(w13, ptr(x13));
-	// 
+	//
 	// kernel_module::export_symbol::printk(a, err, "[!!!] my blkdev_open stop pid:%d, comm:%s, i_rdev:%d\n", x11, x12, w13);
 	// RETURN_IF_ERROR(err);
-	
+
 	a->mov(x0, Imm(-EPERM));
 	kernel_module::arm64_before_hook_end(a, false);
-
-	a->bind(L_normal);
-	kernel_module::arm64_before_hook_end(a, true); // 正常返回
 	return patch_kernel_before_hook(m_blkdev_open, a);
 }

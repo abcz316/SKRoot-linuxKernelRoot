@@ -68,6 +68,12 @@ public class MainActivity extends AppCompatActivity {
         btnUninstall.setOnClickListener(v -> AppUninstallUtils.uninstallSelf(this));
     }
 
+    @Override
+    protected void onDestroy() {
+        MagicaRootHelper.stopAllSessions();
+        super.onDestroy();
+    }
+
     private String extractConfigValue(String text, String key) {
         if (TextUtils.isEmpty(text)) return "";
         java.util.regex.Pattern pattern = java.util.regex.Pattern.compile("(?m)^\\s*#.*?\\b" + java.util.regex.Pattern.quote(key) + "\\s*=\\s*(\\S+)");

@@ -16,7 +16,8 @@
  * Results are printed to stdout (nothing is written to disk); the next stage
  * takes them back as command-line arguments:
  *   calibrate-a  -> "slide = 0x..."        pass to calibrate-b --slide <hex>
- *   calibrate-b  -> "page_offset = 0x..."  pass to exploit --page-offset <hex>
+ *   calibrate-b  -> "page_offset = 0x..."  diagnostic only; exploit measures it
+ *                   itself and has no fallback (measurement failure is fatal)
  *
  * calib_core.c holds the platform-independent pure-compute part (host unit-testable),
  * calib.c holds the tracefs capture and flow orchestration.
@@ -29,20 +30,32 @@ int calib_a_main(int argc, char **argv);
 int calib_b_main(int argc, char **argv);
 
 /*
- * 最近一次报告的值（由 report_slide / report_page_offset 记录）。
- * 只在同一进程内有效；main.c 的 auto 编排在 fork 出的子进程里读取，再回传父进程。
- * 单步 CLI 不使用这三个函数。
+ * 最近一次报告的 slide（由 report_slide 记录）。
+ * 只在同一进程内有效；main.c 的 auto 在 fork 出的子进程里读取，再回传父进程。
+ * 单步 CLI 不使用这两个函数。
  */
 uint64_t calib_last_slide(void);
 int calib_last_slide_valid(void);        /* slide 合法值含 0，必须靠标志判断 */
-uint64_t calib_last_page_offset(void);
-int calib_last_page_offset_fallback(void);
+
+/*
+ * 最近一次 calib_scan_kitimer 命中记录的布局（由记录内容判定，不看内核版本号）：
+ * 0 = 还没命中过，1 = 6.13+（bytes_req 前多了 __data_loc name），2 = <=6.12。
+ */
+extern int calib_kmem_layout;
 
 /* a value and its occurrence count (output of calib_top_values) */
 struct calib_run {
 	uint64_t value;
 	int count;
 };
+
+/*
+ * 运行期几何：默认 4K 页 + 8K slab 块（老设备），16K/64K 页设备由调用方在
+ * 启动时用 calib_set_geometry() 覆盖，否则线性基址反解会把页号算错。
+ */
+extern uint32_t CALIB_PAGE_SHIFT;	/* 12 / 14 / 16 */
+extern uint64_t CALIB_SLAB_MASK;	/* KO_SLAB_SIZE - 1 */
+void calib_set_geometry(uint32_t page_shift, uint64_t slab_mask);
 
 /*
  * linear map base solving (core of solve_lmap.py).

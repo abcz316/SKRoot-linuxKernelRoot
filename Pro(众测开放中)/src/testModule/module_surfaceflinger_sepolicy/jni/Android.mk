@@ -8,6 +8,7 @@ LOCAL_SRC_FILES := \
     ../patch_base.cpp \
     ../patch_avc_denied.cpp \
     ../patch_slow_avc_audit.cpp \
+    ../patch_security_compute_av_user.cpp \
 
 KERNEL_MODULE_KIT := $(LOCAL_PATH)/../../kernel_module_kit
 LOCAL_C_INCLUDES  += $(KERNEL_MODULE_KIT)/include

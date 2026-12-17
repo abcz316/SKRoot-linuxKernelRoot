@@ -43,28 +43,32 @@ PatchSelWriteLoad::~PatchSelWriteLoad() {}
 KModErr PatchSelWriteLoad::patch_sel_write_load(uint64_t record_kaddr, uint64_t control_kaddr) {
 	aarch64_asm_ctx asm_ctx = init_aarch64_asm();
 	auto a = asm_ctx.assembler();
-	Label L_normal = a->newLabel();
+	Label L_continue_original = a->newLabel();
 
 	// static ssize_t sel_write_load(struct file *file, const char __user *buf, size_t count, loff_t *ppos)
 	kernel_module::arm64_before_hook_start(a);
+	// 占满 x0~x9，临时寄存器从 x10 开始分配。
+	IdleRegPool pool = IdleRegPool::make(x0, x1, x2, x3, x4, x5, x6, x7, x8, x9);
+	GpX xAddr = pool.acquireX(); // x10
+	GpW wVal = pool.acquireW();  // w11
 
 	// 开机后保护开关未打开期间，放行原函数
-	aarch64_asm_mov_x(a, x10, control_kaddr);
-	a->ldrb(w11, ptr(x10));
-	a->cbz(w11, L_normal);
+	aarch64_asm_mov_x(a, xAddr, control_kaddr);
+	a->ldrb(wVal, ptr(xAddr));
+	a->cbz(wVal, L_continue_original);
 
 	// 拦截计数 +1
-	aarch64_asm_mov_x(a, x10, record_kaddr);
-	a->ldr(w11, ptr(x10));
-	a->add(w11, w11, 1);
-	a->str(w11, ptr(x10));
+	aarch64_asm_mov_x(a, xAddr, record_kaddr);
+	a->ldr(wVal, ptr(xAddr));
+	a->add(wVal, wVal, 1);
+	a->str(wVal, ptr(xAddr));
 
 	// 返回 count（x2），让用户态以为策略加载成功，但不实际加载策略
 	a->mov(x0, x2);
 
 	kernel_module::arm64_before_hook_end(a, false);
 
-	a->bind(L_normal);
+	a->bind(L_continue_original);
 	kernel_module::arm64_before_hook_end(a, true); // 正常返回
 	return patch_kernel_before_hook(m_sel_write_load, a);
 }

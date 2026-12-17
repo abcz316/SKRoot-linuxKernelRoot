@@ -6,4 +6,6 @@ static char g_patch_json[8192] = {0};
 
 static char g_root_script_path[1024] = {0};
 
+#define GHOST_DONE_MARKER "__SKROOT_HOTLOAD_DONE__"
+
 #endif /* PATCH_JSON_H_ */

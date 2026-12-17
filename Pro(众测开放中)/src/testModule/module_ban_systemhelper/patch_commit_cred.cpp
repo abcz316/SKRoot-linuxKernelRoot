@@ -36,16 +36,25 @@ KModErr PatchCommitCred::patch_commit_cred(uint32_t target_uid) {
 
 	kernel_module::arm64_after_hook_start(a);
 	{
+		// 占满 x0~x9，临时寄存器从 x10 开始分配。
+		IdleRegPool pool = IdleRegPool::make(x0, x1, x2, x3, x4, x5, x6, x7, x8, x9);
+		GpX xUidTask = pool.acquireX();  // x10
+		GpX xTmp1 = pool.acquireX();     // x11
+		GpX xTmp2 = pool.acquireX();     // x12
+		GpX xAppId = pool.acquireX();    // x13
+		GpW wTmp1 = w(xTmp1.id());
+		GpW wTmp2 = w(xTmp2.id());
+		GpW wAppId = w(xAppId.id());
+
 		RegProtectGuard g1(a, x0); // 保护 commit_creds 的返回值 X0。
 
-		emit_match_current_appid_to_x10(a, target_uid);
-		a->cbz(x10, L_end);
+		emit_match_current_appid(a, xUidTask, wTmp1, wTmp2, wAppId, target_uid, L_end);
 
 		// 命中目标 APP：强制发送 SIGKILL。
 		if (kernel_module::is_kernel_version_less("5.3.0")) {
 			// Linux < 5.3.0: void force_sig(int sig, struct task_struct *p)
-			kernel_module::export_symbol::get_current(a, x11, L_end);
-			kernel_module::export_symbol::linux_older::force_sig(a, err, static_cast<uint32_t>(SIGKILL), x11);
+			kernel_module::export_symbol::get_current(a, xUidTask, L_end);
+			kernel_module::export_symbol::linux_older::force_sig(a, err, static_cast<uint32_t>(SIGKILL), xUidTask);
 		} else {
 			// Linux >= 5.3.0: void force_sig(int sig)
 			kernel_module::export_symbol::linux_above_5_3_0::force_sig(a, err, static_cast<uint32_t>(SIGKILL));
