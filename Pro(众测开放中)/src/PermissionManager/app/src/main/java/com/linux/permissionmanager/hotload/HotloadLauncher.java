@@ -4,6 +4,7 @@ import android.app.Activity;
 import android.text.TextUtils;
 
 import com.linux.permissionmanager.AppConfig;
+import com.linux.permissionmanager.BuildConfig;
 import com.linux.permissionmanager.helper.dirtyfrag.ExploitRunner;
 import com.linux.permissionmanager.localadb.AdbPairingNotification;
 import com.linux.permissionmanager.localadb.LocalAdbHelper;
@@ -36,7 +37,7 @@ public final class HotloadLauncher {
             }
             installMagicaApk(activity, script, rootKey);
             return false;
-        } else if (method == HotloadMethod.CVE_2026_98260) {
+        } else if (method == HotloadMethod.CVE_2026_98260 || method == HotloadMethod.CVE_2026_99491) {
             if (localAdb.hasPairedConnection()) return true;
             if (!AdbPairingNotification.ensureNotificationsAvailable(activity)) return false;
             localAdb.beginNotificationPairing();
@@ -57,12 +58,14 @@ public final class HotloadLauncher {
             launchCve43284(activity, script, logDlg, onFinished);
         } else if (method == HotloadMethod.CVE_2026_98260) {
             launchCve98260(activity, script, logDlg, onFinished);
+        } else if (method == HotloadMethod.CVE_2026_99491) {
+            launchCve99491(activity, script, logDlg, onFinished);   
         }
     }
 
     private static void launchShell(Activity activity, String script, DialogUtils.LogDialog logDlg, Consumer<DialogUtils.LogDialog> onFinished) {
         new Thread(() -> {
-            ShellUtils.executeScript(activity, script, logDlg::appendLine);
+            ShellUtils.executeScript(activity, script, GuideScripts.DONE_MARKER, true, logDlg::appendLine);
             if (onFinished != null) onFinished.accept(logDlg);
         }).start();
     }
@@ -71,7 +74,7 @@ public final class HotloadLauncher {
         new Thread(() -> {
             int methodVer = extractConfigInt(script, "METHOD_VER");
             File ghostSo = new File(activity.getApplicationInfo().nativeLibraryDir, methodVer == 2 ? "libcve2026_43499_ghostlock_v2.so" : "libcve2026_43499_ghostlock_v1.so");
-            ShellUtils.executeScript(activity, GuideScripts.getCve2026_43499(ghostSo) + script, logDlg::appendLine);
+            ShellUtils.executeScript(activity, GuideScripts.getCve2026_43499(ghostSo) + script, GuideScripts.DONE_MARKER, false, logDlg::appendLine);
             if (onFinished != null) onFinished.accept(logDlg);
         }).start();
     }
@@ -79,7 +82,7 @@ public final class HotloadLauncher {
     private static void launchCve43284(Activity activity, String script, DialogUtils.LogDialog logDlg, Consumer<DialogUtils.LogDialog> onFinished) {
         new Thread(() -> {
             final String[] koPathHolder = new String[1];
-            ShellUtils.executeScript(activity, script, line -> {
+            ShellUtils.executeScript(activity, script, GuideScripts.DONE_MARKER, true, line -> {
                 logDlg.appendLine(line);
                 if (line.startsWith("KO_PATH=")) koPathHolder[0] = line.substring("KO_PATH=".length()).trim();
             });
@@ -90,8 +93,18 @@ public final class HotloadLauncher {
 
     private static void launchCve98260(Activity activity, String script, DialogUtils.LogDialog logDlg, Consumer<DialogUtils.LogDialog> onFinished) {
         File ghostSo = new File(activity.getApplicationInfo().nativeLibraryDir, "libcve2026_98260_ghostkey_v1.so");
+        String guideSh = BuildConfig.DEBUG ? GuideScripts.getCve2026_98260_Debug(ghostSo, script) : GuideScripts.getCve2026_98260_Debug(ghostSo, script);
+        if (TextUtils.isEmpty(guideSh)) DialogUtils.showMsgDlg(activity, "加载失败", "读取 " + ghostSo.getName() + " 失败，请重装 APP", null);
         LocalAdbHelper localAdb = new LocalAdbHelper(activity);
-        localAdb.runScriptAsShell(GuideScripts.getCve2026_98260(ghostSo, script), logDlg::appendLine, () -> { if (onFinished != null) onFinished.accept(logDlg); }, logDlg::dismiss);
+        localAdb.runScript(guideSh, GuideScripts.DONE_MARKER, logDlg::appendLine, () -> onFinished.accept(logDlg), logDlg::dismiss);
+    }
+
+    private static void launchCve99491(Activity activity, String script, DialogUtils.LogDialog logDlg, Consumer<DialogUtils.LogDialog> onFinished) {
+        File ghostSo = new File(activity.getApplicationInfo().nativeLibraryDir, "libcve2026_99491_xring_v1.so");
+        String guideSh = GuideScripts.getCve2026_99491(ghostSo, script);
+        if (TextUtils.isEmpty(guideSh)) DialogUtils.showMsgDlg(activity, "加载失败", "读取 " + ghostSo.getName() + " 失败，请重装 APP", null);
+        LocalAdbHelper localAdb = new LocalAdbHelper(activity);
+        localAdb.runScript(guideSh, GuideScripts.DONE_MARKER, logDlg::appendLine, () -> onFinished.accept(logDlg), logDlg::dismiss);
     }
 
     private static void installMagicaApk(Activity activity, String script, String rootKey) {

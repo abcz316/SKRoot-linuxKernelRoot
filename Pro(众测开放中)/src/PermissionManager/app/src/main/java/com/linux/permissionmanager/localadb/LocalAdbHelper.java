@@ -5,7 +5,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.os.Handler;
 import android.os.Looper;
-import android.util.Log;
+import android.text.TextUtils;
 
 import java.util.Locale;
 import java.util.UUID;
@@ -42,6 +42,8 @@ public final class LocalAdbHelper {
 
     public static void stopPairing(Activity activity) {
         connectedPort = 0;
+        // 连接都要断了，常驻 shell 留着也没用，顺手收掉避免留一堆 adb 客户端进程。
+        AdbShellSession.closeAll();
         if (!AdbPairingService.isServiceRunning()) return;
         try {
             Intent intent = buildPairingServiceIntent(activity, AdbPairingService.ACTION_STOP);
@@ -77,7 +79,9 @@ public final class LocalAdbHelper {
                 + "2. 下拉通知栏，点击「输入配对码」，填写页面上显示的 6 位数字", null);
     }
 
-    public void runScriptAsShell(final String script, final AdbManager.LineCallback lineCallback, final Runnable onFinished, final Runnable onNeedPairing) {
+    /** 在常驻 shell 里执行，写完不关 stdin，靠 doneMarker 判定结束（详见 {@link AdbShellSession}）。 */
+    public void runScript(final String script, final String doneMarker, final AdbManager.LineCallback lineCallback, final Runnable onFinished, final Runnable onNeedPairing) {
+        if (TextUtils.isEmpty(script)) return;
         AdbManager.LineCallback uiLineCallback = line -> {
             if (lineCallback != null) mainHandler.post(() -> lineCallback.onLine(line));
         };
@@ -91,11 +95,13 @@ public final class LocalAdbHelper {
             return;
         }
         new Thread(() -> {
+            AdbManager manager = new AdbManager(activity.getApplicationContext());
             try {
-                AdbManager manager = new AdbManager(activity.getApplicationContext());
-                AdbManager.CommandResult result = manager.executeScriptAsShell(port, script, uiLineCallback);
-                if (!result.isSuccess()) {
-                    if (looksLikeConnectFailure(result.output)) {
+                AdbManager.CommandResult connectResult = manager.connect(port);
+                String connectText = connectResult.output.toLowerCase(Locale.ROOT);
+                boolean connected = connectResult.isSuccess() && (connectText.contains("connected to") || connectText.contains("already connected"));
+                if (!connected) {
+                    if (looksLikeConnectFailure(connectResult.output)) {
                         onAdbDisconnected();
                         uiLineCallback.onLine("连接已失效，正在重新发起配对。\n请下拉通知栏点击「输入配对码」，配对成功后再点击「确定」。");
                         mainHandler.post(() -> {
@@ -104,13 +110,37 @@ public final class LocalAdbHelper {
                         });
                         return;
                     }
-                    uiLineCallback.onLine("[退出码 " + result.exitCode + "]");
+                    emitLines(uiLineCallback, connectResult.output);
+                    uiLineCallback.onLine("[退出码 " + connectResult.exitCode + "]");
+                    if (onFinished != null) mainHandler.post(onFinished);
+                    return;
                 }
+                manager.openShellSession(port, script, doneMarker, uiLineCallback, (sawDoneMarker, exitCode) -> {
+                    reportShellFinish(uiLineCallback, sawDoneMarker, exitCode);
+                    if (onFinished != null) mainHandler.post(onFinished);
+                });
             } catch (Exception e) {
                 uiLineCallback.onLine("执行失败，请重试。");
+                if (onFinished != null) mainHandler.post(onFinished);
             }
-            if (onFinished != null) mainHandler.post(onFinished);
         }, "local-adb-shell").start();
+    }
+
+    /** 常驻 shell 的收尾日志：没有标志说明会话先断了，脚本可能没跑完。 */
+    private static void reportShellFinish(AdbManager.LineCallback lineCallback, boolean sawDoneMarker, int exitCode) {
+        if (!sawDoneMarker) {
+            lineCallback.onLine("adb shell 已断开（退出码 " + exitCode + "），脚本未执行完。");
+        } else if (exitCode >= 0) {
+            lineCallback.onLine("[Exit Code: " + exitCode + "]");
+            if (exitCode != 0) lineCallback.onLine("[!] 脚本以非 0 退出码结束，请检查日志");
+        }
+    }
+
+    private static void emitLines(AdbManager.LineCallback lineCallback, String output) {
+        if (lineCallback == null || output == null || output.isEmpty()) return;
+        for (String line : output.split("\n")) {
+            lineCallback.onLine(line);
+        }
     }
 
     private static boolean looksLikeConnectFailure(String output) {

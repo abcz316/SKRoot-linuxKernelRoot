@@ -10,7 +10,7 @@ android {
         minSdk 26
         targetSdk 31
         versionCode 1
-        versionName "4.6.8"
+        versionName "4.7.3"
 
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         externalNativeBuild {
@@ -23,6 +23,9 @@ android {
     packagingOptions {
         jniLibs {
             useLegacyPackaging = true
+            //libconfigjson.so 是文本数据文件，伪装成 .so 存放到 nativeLibraryDir，
+            // 不是真正的 ELF，跳过 llvm-strip 以免报错。
+            keepDebugSymbols += ['**/libconfigjson.so']
         }
     }
     buildTypes {
@@ -48,7 +51,10 @@ android {
 
 dependencies {
     implementation project(":apksig-local")
-	implementation 'com.android.tools.smali:smali-dexlib2:3.0.10'
+    implementation 'com.android.tools.smali:smali-dexlib2:3.0.10'
+    implementation 'com.google.zxing:core:3.5.1'
+    implementation 'com.journeyapps:zxing-android-embedded:4.3.0'
+
     implementation 'androidx.appcompat:appcompat:1.4.1'
     implementation 'com.google.android.material:material:1.5.0'
     implementation 'androidx.constraintlayout:constraintlayout:2.1.3'

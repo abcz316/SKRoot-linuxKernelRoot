@@ -3,6 +3,7 @@ package com.linux.permissionmanager.update;
 import android.os.Handler;
 import android.os.Looper;
 
+import com.linux.permissionmanager.AppConfig;
 import com.linux.permissionmanager.model.SkrModMarketItem;
 import com.linux.permissionmanager.utils.NetUtils;
 
@@ -11,7 +12,6 @@ import java.util.List;
 import java.util.function.Consumer;
 
 public class SkrModMarketFetcher {
-    public static final String MARKET_JSON_URL = "https://abcz316.github.io/SKRoot-linuxKernelRoot/skroot_pro_app/module_market.json";
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static volatile SkrModMarketFetcher sInstance;
 
@@ -47,7 +47,7 @@ public class SkrModMarketFetcher {
     }
 
     private void fetch() {
-        NetUtils.downloadText(MARKET_JSON_URL, new NetUtils.TextDownloadCallback() {
+        NetUtils.downloadText(AppConfig.MODULE_MARKET_JSON_URL, new NetUtils.TextDownloadCallback() {
             @Override
             public void onSuccess(String content) {
                 List<SkrModMarketItem> list;

@@ -126,7 +126,7 @@ public final class AdbPairingNotification {
         }
 
         if (canEnterPairingCode) {
-            // 接收器动态注册，没有组件名可指向，只能用 action + 包名定向到本应用。
+            // 接收器是动态注册的，只能用 action + 包名定向。
             Intent replyIntent = new Intent(AdbPairingReceiver.ACTION_SUBMIT_PAIRING_CODE);
             replyIntent.setPackage(context.getPackageName());
             int replyPendingIntentFlags = PendingIntent.FLAG_UPDATE_CURRENT;

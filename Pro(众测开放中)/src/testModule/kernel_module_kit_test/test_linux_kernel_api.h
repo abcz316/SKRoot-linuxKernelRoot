@@ -32,9 +32,9 @@ KModErr Test_get_symbol_size() {
     uint64_t kaddr = 0;
     RETURN_IF_ERROR(kernel_module::kallsyms_lookup_name("kernel_halt", kaddr));
 
-    uint64_t symbol_size = 0;
+    uint32_t symbol_size = 0;
     KModErr err = kernel_module::get_symbol_size(kaddr, symbol_size);
-    printf("get_symbol_size return: %s, addr: %p, size: 0x%llx\n", to_string(err).c_str(), (void*)kaddr, (unsigned long long)symbol_size);
+    printf("get_symbol_size return: %s, addr: %p, size: 0x%x\n", to_string(err).c_str(), (void*)kaddr, (unsigned)symbol_size);
     return err;
 }
 
@@ -364,5 +364,51 @@ KModErr Test_security_secctx_to_secid() {
     uint32_t result_sid = 0;
     RETURN_IF_ERROR(kernel_module::read_kernel_mem(result_sid_buf_kaddr, &result_sid, sizeof(result_sid)));
     printf("security_secctx_to_secid result_sid: %d\n", result_sid);
+    RETURN_IF_ERROR(kernel_module::free_kernel_mem(result_sid_buf_kaddr));
+    return KModErr::OK;
+}
+
+KModErr Test_security_secid_to_secctx() {
+    // sid 1 通常对应 u:object_r:kernel:s0
+    uint32_t target_sid = 1;
+
+    // 一块 16 字节内核缓冲：+0 接收 char *secdata，+8 接收 u32 seclen
+    uint64_t out_buf_kaddr = 0;
+    RETURN_IF_ERROR(kernel_module::alloc_kernel_mem(16, out_buf_kaddr));
+    RETURN_IF_ERROR(kernel_module::fill00_kernel_mem(out_buf_kaddr, 16));
+
+    uint64_t result = 0;
+    RETURN_IF_ERROR(kernel_module::run_kernel_shellcode_result_u64([target_sid, out_buf_kaddr](Assembler* a, GpX& out_result_reg) -> bool {
+        KModErr err = KModErr::ERR_MODULE_ASM;
+        kernel_module::export_symbol::security_secid_to_secctx(a, err, target_sid, out_buf_kaddr, out_buf_kaddr + 8);
+        RETURN_FALSE_IF_ERROR(err);
+        out_result_reg = x0;
+        return true;
+    }, result));
+    printf("security_secid_to_secctx output result: %p\n", (void*)result);
+
+    // 取回内核写出的 secdata 指针与 seclen，再把 context 字符串读回用户态
+    uint64_t secdata_kaddr = 0;
+    uint32_t seclen = 0;
+    RETURN_IF_ERROR(kernel_module::read_kernel_mem(out_buf_kaddr, &secdata_kaddr, sizeof(secdata_kaddr)));
+    RETURN_IF_ERROR(kernel_module::read_kernel_mem(out_buf_kaddr + 8, &seclen, sizeof(seclen)));
+    RETURN_IF_ERROR(kernel_module::free_kernel_mem(out_buf_kaddr));
+
+    if (secdata_kaddr != 0 && seclen != 0 && seclen < 256) {
+        char secctx_buf[256] = {0};
+        RETURN_IF_ERROR(kernel_module::read_kernel_mem(secdata_kaddr, secctx_buf, seclen));
+        printf("security_secid_to_secctx sid %u -> secctx: %.*s\n", target_sid, (int)seclen, secctx_buf);
+
+        // 释放内核 kmalloc 出来的 secctx，避免泄漏
+        RETURN_IF_ERROR(kernel_module::run_kernel_shellcode_result_u64([secdata_kaddr, seclen](Assembler* a, GpX& out_result_reg) -> bool {
+            KModErr err = KModErr::ERR_MODULE_ASM;
+            kernel_module::export_symbol::security_release_secctx(a, err, secdata_kaddr, seclen);
+            RETURN_FALSE_IF_ERROR(err);
+            out_result_reg = x0;
+            return true;
+        }, result));
+    } else {
+        printf("security_secid_to_secctx get secctx failed\n");
+    }
     return KModErr::OK;
 }

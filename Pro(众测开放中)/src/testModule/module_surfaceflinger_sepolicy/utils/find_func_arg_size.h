@@ -1,8 +1,9 @@
-﻿#pragma once
+#pragma once
 #include <vector>
 #include <cstdint>
 #include <cstring>
-#include "capstone/capstone.h"
+// 相对本文件定位 kit 内的 capstone 头文件，避免在 Android.mk 里额外加 include 路径
+#include "third_party/capstone-5.0.7/include/capstone/capstone.h"
 
 namespace a64_find_func_arg_size {
 
@@ -186,7 +187,7 @@ static inline bool reg_operand_is_read_semantic(const cs_insn* insn, uint8_t op_
 }
 
 // 在单条指令里，找 arg 的“首次有效读取宽度”
-static bool insn_first_read_arg_size(const cs_insn* insn, int arg_index, size_t& out_size) {
+static inline bool insn_first_read_arg_size(const cs_insn* insn, int arg_index, size_t& out_size) {
 	if (!insn || !insn->detail) return false;
 
 	const cs_arm64& a = insn->detail->arm64;
@@ -233,7 +234,7 @@ static bool insn_first_read_arg_size(const cs_insn* insn, int arg_index, size_t&
 	return false;
 }
 
-bool find_func_arg_size(const std::vector<char>& file_buf, size_t start, size_t end, int arg_index, size_t& out_size) {
+static inline bool find_func_arg_size(const std::vector<char>& file_buf, size_t start, size_t end, int arg_index, size_t& out_size) {
 	out_size = 0;
 
 	if (start >= end) return false;

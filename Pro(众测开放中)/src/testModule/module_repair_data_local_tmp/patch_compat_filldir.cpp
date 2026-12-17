@@ -46,18 +46,18 @@ KModErr PatchCompatFilldir::patch_compat_filldir(uint64_t old_ino, uint64_t new_
 	// 生成Hook func汇编命令
 	aarch64_asm_ctx asm_ctx = init_aarch64_asm();
 	auto a = asm_ctx.assembler();
-	Label L_end = a->newLabel();
 
 	// 这里下面是内核态要运行的指令
 	kernel_module::arm64_before_hook_start(a);
+	// 占满 x0~x9，临时寄存器从 x10 开始分配。
+	IdleRegPool pool = IdleRegPool::make(x0, x1, x2, x3, x4, x5, x6, x7, x8, x9);
+	GpX xTmp = pool.acquireX(); // x10
 
-	aarch64_asm_mov_x(a, x10, old_ino);
-	a->cmp(x4_ino, x10);
-	a->b(CondCode::kNE, L_end);
-	aarch64_asm_mov_x(a, x10, new_ino);
-	a->mov(x4_ino, x10);
-	
-	a->bind(L_end);
+	// 无分支替换：ino 等于 old_ino 时改成 new_ino，否则保持原值。
+	aarch64_asm_mov_x(a, xTmp, old_ino);
+	a->cmp(x4_ino, xTmp);
+	aarch64_asm_mov_x(a, xTmp, new_ino);
+	a->csel(x4_ino, xTmp, x4_ino, Imm(CondCode::kEQ));
 	kernel_module::arm64_before_hook_end(a, true); // 正常返回
 	return patch_kernel_before_hook(m_compat_filldir, a);
 }

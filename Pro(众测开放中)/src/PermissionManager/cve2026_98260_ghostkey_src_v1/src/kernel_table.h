@@ -12,7 +12,6 @@ struct kernel_offsets {
     uint64_t root_user;
     uint64_t groups;
     uint64_t ucounts;
-    uint64_t page_offset;
     uint32_t task_cred;
     uint32_t task_struct_size;
     uint32_t cred_uid;
@@ -44,6 +43,13 @@ struct kernel_offsets {
     uint32_t cred_off_user_ns;
     uint32_t cred_off_ucounts;
     uint32_t cred_off_groups;
+    /*
+     * SKB_DATA_ALIGN(sizeof(struct skb_shared_info)): the tail the kernel
+     * reserves in every skb head. uaf_plant derives the usable linear area of
+     * an 8KB skb from it (slab_size - skb_shinfo). Profiles that predate the
+     * key keep the 0x180 default from kernel_offsets.c.
+     */
+    uint32_t skb_shinfo;
 };
 
 // Load the compile-time offsets from kernel_offsets.h

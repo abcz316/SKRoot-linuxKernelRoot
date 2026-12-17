@@ -3,7 +3,6 @@ package com.linux.permissionmanager.fragment;
 import android.app.Activity;
 import android.content.ClipData;
 import android.content.ClipboardManager;
-import android.content.Context;
 import android.content.DialogInterface;
 import android.graphics.Paint;
 import android.os.Bundle;
@@ -24,11 +23,13 @@ import androidx.annotation.Nullable;
 import androidx.appcompat.app.AlertDialog;
 import androidx.fragment.app.Fragment;
 
+import com.linux.permissionmanager.AppConfig;
 import com.linux.permissionmanager.R;
 import com.linux.permissionmanager.bridge.NativeBridge;
 import com.linux.permissionmanager.model.AppUpdateInfo;
 import com.linux.permissionmanager.update.AppUpdateManager;
 import com.linux.permissionmanager.utils.DialogUtils;
+import com.linux.permissionmanager.utils.NetUtils;
 import com.linux.permissionmanager.utils.UrlIntentUtils;
 
 public class SettingsFragment extends Fragment {
@@ -45,13 +46,13 @@ public class SettingsFragment extends Fragment {
     private Button mBtnClearSkrootLog;
     private TextView mTvAboutVer;
     private TextView mTvModuleDevGuidePdf;
+    private TextView mTvChangelog;
     private TextView mTvLink;
     private TextView mTvTg;
 
     // Update component
     private LinearLayout mTvUpdateBlock;
     private TextView mTvUpdateFound;
-    private TextView mTvUpdateChangelog;
     private TextView mTvUpdateDownload;
     private AppUpdateManager mUpdateManager;
 
@@ -86,13 +87,13 @@ public class SettingsFragment extends Fragment {
         mBtnClearSkrootLog = view.findViewById(R.id.clear_skroot_log_btn);
         mTvAboutVer = view.findViewById(R.id.about_ver_tv);
         mTvModuleDevGuidePdf = view.findViewById(R.id.module_dev_guide_pdf_tv);
+        mTvChangelog = view.findViewById(R.id.changelog_tv);
         mTvLink = view.findViewById(R.id.link_tv);
         mTvTg = view.findViewById(R.id.tg_tv);
 
         // Update component
         mTvUpdateBlock = view.findViewById(R.id.core_update_block);
         mTvUpdateFound = view.findViewById(R.id.core_update_found_tv);
-        mTvUpdateChangelog = view.findViewById(R.id.core_update_changelog_tv);
         mTvUpdateDownload = view.findViewById(R.id.core_update_download_tv);
         initSettingsControl();
     }
@@ -185,7 +186,7 @@ public class SettingsFragment extends Fragment {
     private void runBypassTest() {
         DialogUtils.LogDialog logDlg = new DialogUtils.LogDialog(mActivity, "BypassTest 测试");
         logDlg.setText("全程测试约需要30秒");
-        String[] tests = {"BypassTest1", "BypassTest2", "BypassTest3", "BypassTest4", "BypassTest5", "BypassTest6"};
+        String[] tests = {"BypassTest1", "BypassTest2", "BypassTest3", "BypassTest4", "BypassTest5", "BypassTest6", "BypassTest7", "BypassTest8"};
         runBypassStep(new Handler(Looper.getMainLooper()), logDlg, tests, 0);
     }
 
@@ -277,34 +278,37 @@ public class SettingsFragment extends Fragment {
         mTvAboutVer.setText(sb.toString());
     }
 
-    static public void openModuleDevGuidePdf(Context ctx) {
-        String url = "https://abcz316.github.io/SKRoot-linuxKernelRoot/skroot_pro_app/module_developer_help.pdf";
-        UrlIntentUtils.openUrl(ctx, url);
-    }
-
     private void initLink() {
         mTvLink.setText("github.com/abcz316/SKRoot-linuxKernelRoot");
         mTvTg.setText("t.me/skrootabc");
-        mTvModuleDevGuidePdf.setOnClickListener(v -> openModuleDevGuidePdf(mActivity));
+        mTvModuleDevGuidePdf.setOnClickListener(v -> UrlIntentUtils.openUrl(mActivity, AppConfig.MODULE_DEV_GUIDE_PDF_URL));
+        mTvChangelog.setOnClickListener(v -> onShowAppChangelog());
         mTvLink.setOnClickListener(v -> UrlIntentUtils.openUrl(mActivity, mTvLink.getText().toString()));
         mTvTg.setOnClickListener(v -> UrlIntentUtils.openUrl(mActivity, mTvTg.getText().toString()));
         makeUnderline(mTvModuleDevGuidePdf);
+        makeUnderline(mTvChangelog);
         makeUnderline(mTvLink);
         makeUnderline(mTvTg);
     }
 
-    private void onDownloadChangeLogApp(AppUpdateInfo updateInfo) {
-        mUpdateManager.requestAppChangelog(updateInfo,
-                (content) -> DialogUtils.showLogDialog(mActivity, content, false),
-                (e) -> DialogUtils.showMsgDlg(mActivity, "提示", "App 更新日志下载失败：" + e.getMessage(),null)
-        );
+    private void onShowAppChangelog() {
+        NetUtils.downloadText(AppConfig.APP_CHANGELOG_URL, new NetUtils.TextDownloadCallback() {
+            @Override
+            public void onSuccess(String content) {
+                mActivity.runOnUiThread(() -> DialogUtils.showLogDialog(mActivity, content, false));
+            }
+
+            @Override
+            public void onError(Exception e) {
+                mActivity.runOnUiThread(() -> DialogUtils.showMsgDlg(mActivity, "提示", "更新日志下载失败：" + e.getMessage(), null));
+            }
+        });
     }
 
     private void showAppUpdateInfo(AppUpdateInfo info) {
         if (info == null || !info.isHasNewVersion()) return;
         mTvUpdateBlock.setVisibility(View.VISIBLE);
         mTvUpdateFound.setText("发现新版本：" + info.getLatestVer());
-        mTvUpdateChangelog.setOnClickListener(v -> onDownloadChangeLogApp(info));
         mTvUpdateDownload.setOnClickListener(v -> UrlIntentUtils.openUrl(mActivity, info.getDownloadUrl()));
     }
 
@@ -321,10 +325,7 @@ public class SettingsFragment extends Fragment {
     }
 
     private void initUpdateBlock(boolean updateUI) {
-        if (updateUI) {
-            makeUnderline(mTvUpdateChangelog);
-            makeUnderline(mTvUpdateDownload);
-        }
+        if (updateUI) makeUnderline(mTvUpdateDownload);
         final boolean[] updateDialogShown = {false};
         AppUpdateInfo cacheInfo = mUpdateManager.getAppUpdateResponseCache();
         if (cacheInfo != null && cacheInfo.isHasNewVersion()) {

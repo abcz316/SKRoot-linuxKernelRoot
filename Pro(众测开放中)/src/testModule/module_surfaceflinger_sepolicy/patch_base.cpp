@@ -1,19 +1,15 @@
 #include "patch_base.h"
 using namespace asmjit;
 
-PatchBase::PatchBase(uint32_t cred_offset, uint32_t euid_offset, uint32_t avc_denied_first_arg_size, uint32_t allow_uid, uint32_t allow_sid)
-	: m_task_struct_offset_cred(cred_offset),
-	m_cred_euid_offset(euid_offset),
-	m_avc_denied_first_arg_size(avc_denied_first_arg_size),
-	m_allow_uid(allow_uid),
-	m_allow_sid(allow_sid) {}
+PatchBase::PatchBase(uint32_t tgid_offset, uint32_t cred_offset, uint32_t avc_denied_first_arg_size)
+	: m_task_struct_offset_tgid(tgid_offset),
+	m_task_struct_offset_cred(cred_offset),
+	m_avc_denied_first_arg_size(avc_denied_first_arg_size) {}
 
 PatchBase::PatchBase(const PatchBase& other)
-	: m_task_struct_offset_cred(other.m_task_struct_offset_cred),
-	m_cred_euid_offset(other.m_cred_euid_offset),
-	m_avc_denied_first_arg_size(other.m_avc_denied_first_arg_size),
-	m_allow_uid(other.m_allow_uid),
-	m_allow_sid(other.m_allow_sid) {}
+	: m_task_struct_offset_tgid(other.m_task_struct_offset_tgid),
+	m_task_struct_offset_cred(other.m_task_struct_offset_cred),
+	m_avc_denied_first_arg_size(other.m_avc_denied_first_arg_size) {}
 
 PatchBase::~PatchBase() {}
 
@@ -23,33 +19,55 @@ GpW PatchBase::get_ssid_arg_cpu_reg() {
 	return w0;
 }
 
-void PatchBase::emit_check_current_allow_selinux_to_x10(asmjit::a64::Assembler* a) {
-	GpW w_ssid_arg = get_ssid_arg_cpu_reg();
+KModErr PatchBase::emit_check_is_tgid(Assembler* a, const std::vector<uint32_t>& tgid_vec, Label hit_label) {
+	// 构造以 0 结尾的 tgid 列表（0 作为结束标志）
+	std::vector<uint32_t> tgid_list;
+	tgid_list.reserve(tgid_vec.size() + 1);
+	for (uint32_t tgid : tgid_vec) {
+		if (tgid == 0) continue;
+		tgid_list.push_back(tgid);
+	}
+	tgid_list.push_back(0);
 
-	//生成Hook func汇编命令
-	Label label_end = a->newLabel();
+	const size_t min_alloc_size = 100 * sizeof(tgid_list[0]);
+	const size_t tgid_vec_bytes = tgid_list.size() * sizeof(tgid_list[0]);
+	const size_t alloc_size = tgid_vec_bytes < min_alloc_size ? min_alloc_size : tgid_vec_bytes;
 
-	a->mov(x10, Imm(0));
+	uint64_t tgid_vec_kaddr = 0;
+	RETURN_IF_ERROR(kernel_module::alloc_kernel_mem(static_cast<uint32_t>(alloc_size), tgid_vec_kaddr));
+	RETURN_IF_ERROR(kernel_module::fill00_kernel_mem(tgid_vec_kaddr, static_cast<uint32_t>(alloc_size)));
+	RETURN_IF_ERROR(kernel_module::write_kernel_mem(tgid_vec_kaddr, tgid_list.data(), static_cast<uint32_t>(tgid_vec_bytes)));
 
-	//取自身task
-	kernel_module::export_symbol::get_current(a, x11, label_end);
-	a->ldr(x11, ptr(x11, m_task_struct_offset_cred));
+	Label L_tgid_loop = a->newLabel();
+	Label L_tgid_done = a->newLabel();
 
-	//安全判断
-	a->cbz(x11, label_end);
-	a->ldr(w12, ptr(x11, m_cred_euid_offset)); // 读euid就够了
+	// 占满 x0~x9，临时寄存器从 x10 开始分配。
+	IdleRegPool pool = IdleRegPool::make(x0, x1, x2, x3, x4, x5, x6, x7, x8, x9);
+	GpX xTask = pool.acquireX();   // x10
+	GpW wTgid = w(xTask.id());     // w10
+	GpX xCursor = pool.acquireX(); // w11
+	GpX xIdx = pool.acquireX();    // x12
+	GpW wVal = pool.acquireW();    // w13
 
-	aarch64_asm_mov_w(a, w13, m_allow_uid);
-	a->cmp(w12, w13);
-	a->b(CondCode::kNE, label_end);
+	//取自身task，读取tgid
+	kernel_module::export_symbol::get_current(a, xTask, L_tgid_done);
+	a->ldr(wTgid, ptr(xTask, m_task_struct_offset_tgid));
 
-	aarch64_asm_mov_w(a, w11, m_allow_sid);
-	a->cmp(w_ssid_arg, w11);
+	//遍历tgid列表：匹配上直接跳到 hit_label，遇到0结束
+	aarch64_asm_mov_x(a, xCursor, tgid_vec_kaddr);
+	a->mov(xIdx, xzr); // for i = 0
 
-	a->b(CondCode::kNE, label_end);
-	//放行SELinux
-	a->mov(x10, Imm(1));
-	a->bind(label_end);
+	a->bind(L_tgid_loop);
+	a->ldr(wVal, ptr(xCursor, xIdx)); // value = *(uint32_t*)(addr + i);
+	a->cbz(wVal, L_tgid_done); // 遇到0，结束
+	a->add(xIdx, xIdx, Imm(4));
+
+	a->cmp(wTgid, wVal); // check is target tgid
+	a->b(CondCode::kNE, L_tgid_loop); // check is target tgid
+
+	a->b(hit_label);
+	a->bind(L_tgid_done);
+	return KModErr::OK;
 }
 
 KModErr PatchBase::patch_kernel_before_hook(uint64_t kaddr, const Assembler* a) {

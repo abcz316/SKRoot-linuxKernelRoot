@@ -23,6 +23,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
+#include <sys/stat.h>
 #include <sys/syscall.h>
 #include <time.h>
 #include <unistd.h>
@@ -84,7 +85,11 @@ static void touch_rss(void)
 	}
 }
 
-/* 对齐 nezha probe_setup：写 kprobe 事件 + enable_event 触发器软启用 */
+/*
+ * 对齐 nezha probe_setup：写 kprobe 事件 + enable_event 触发器软启用。
+ * 中途失败必须回滚：p: 已经写进 kprobe_events 的话，直接返回会让事件
+ * 永久挂着（调用方拿不到 group/event，事后也没法拆）。
+ */
 static int kprobe_enable(const char *group, const char *event,
 			 const char *symbol, const char *fetch)
 {
@@ -96,12 +101,20 @@ static int kprobe_enable(const char *group, const char *event,
 
 	snprintf(cmd, sizeof(cmd), "enable_event:%s:%s\n", group, event);
 	if (write_file_append(RSS_TRIGGER, cmd))
-		return -1;
+		goto drop_probe;
 	if (write_file(RSS_ENABLE, "1\n"))
-		return -1;
+		goto drop_trigger;
 	touch_rss();
 	(void)write_file(RSS_ENABLE, "0\n");
 	return 0;
+
+drop_trigger:
+	snprintf(cmd, sizeof(cmd), "!enable_event:%s:%s\n", group, event);
+	(void)write_file_append(RSS_TRIGGER, cmd);
+drop_probe:
+	snprintf(cmd, sizeof(cmd), "-:%s/%s\n", group, event);
+	(void)write_file_append(KPROBE_EVENTS, cmd);
+	return -1;
 }
 
 /* 对齐 nezha probe_cleanup：移除触发器、触发 disable_event 清软启用、删事件 */
@@ -124,6 +137,121 @@ static void kprobe_disable(const char *group, const char *event)
 
 	snprintf(cmd, sizeof(cmd), "-:%s/%s\n", group, event);
 	(void)write_file_append(KPROBE_EVENTS, cmd);
+}
+
+/*
+ * 把 kprobe_events 里的 "group/event" 字段读进 hits（最多 cap 条），返回条数。
+ *
+ * 必须先整批读进内存再删：边 fgets 边写同一个文件会读到被截断的内容，
+ * 而且 seq_file 不保证 ftell/lseek 可用。上限 16 条，每次运行最多留 1 条。
+ */
+static int kprobe_list_events(char hits[][96], int cap)
+{
+	char line[512];
+	int n = 0;
+	FILE *f = fopen(KPROBE_EVENTS, "r");
+
+	if (!f)
+		return -1;
+	while (n < cap && fgets(line, sizeof(line), f)) {
+		char *s, *e;
+
+		/* 行格式：p:group/event symbol fetch... */
+		if ((line[0] != 'p' && line[0] != 'r') || line[1] != ':')
+			continue;
+		s = line + 2;
+		e = s;
+		while (*e && *e != ' ' && *e != '\t' && *e != '\n')
+			e++;
+		if (e == s || (size_t)(e - s) >= sizeof(hits[0]))
+			continue;
+		memcpy(hits[n], s, (size_t)(e - s));
+		hits[n][e - s] = '\0';
+		n++;
+	}
+	fclose(f);
+	return n;
+}
+
+static int kprobe_delete_events(char hits[][96], int n)
+{
+	char del[128];
+	int i, ok = 0;
+
+	for (i = 0; i < n; i++) {
+		snprintf(del, sizeof(del), "-:%s\n", hits[i]);
+		if (!write_file_append(KPROBE_EVENTS, del))
+			ok++;
+	}
+	return ok;
+}
+
+/*
+ * 删掉名字以 prefix 开头的条目，返回条数。
+ *
+ * 匹配同时看整串 group/event 和最后一个 '/' 之后的 event 名：cve98260_<pid>
+ * 是显式分组（前缀在 group 上），sk98260<N> 用默认分组 kprobes/（前缀在
+ * event 名上）。
+ */
+static int kprobe_purge_prefix(const char *prefix)
+{
+	char hits[16][96], sel[16][96];
+	size_t plen = strlen(prefix);
+	int n, i, m = 0;
+
+	n = kprobe_list_events(hits, (int)(sizeof(hits) / sizeof(hits[0])));
+	if (n <= 0)
+		return n;
+	for (i = 0; i < n; i++) {
+		char *slash = strrchr(hits[i], '/');
+		char *name = slash ? slash + 1 : hits[i];
+
+		if (!strncmp(hits[i], prefix, plen) || !strncmp(name, prefix, plen))
+			memcpy(sel[m++], hits[i], sizeof(sel[0]));
+	}
+	return kprobe_delete_events(sel, m);
+}
+
+/*
+ * 强杀残留：group 形如 cve98260_<pid>。只删 owner 已经不存在的条目 ——
+ * pid 是本进程（早先失败留下的），或者 kill(pid, 0) 返回 ESRCH（进程已死）。
+ *
+ * 这里不能无条件按前缀删：另一个实例可能正在跑（名字只差 pid），删掉它的
+ * 探针会直接把对方采集打断。权限不足等无法判定的情况一律保守跳过。
+ */
+int kprobe_purge_stale(void)
+{
+	static const char tag[] = "cve98260_";
+	const size_t taglen = sizeof(tag) - 1;
+	char hits[16][96], sel[16][96];
+	int n, i, m = 0;
+
+	n = kprobe_list_events(hits, (int)(sizeof(hits) / sizeof(hits[0])));
+	if (n <= 0)
+		return n;
+	for (i = 0; i < n; i++) {
+		char group[96], *slash = strchr(hits[i], '/');
+		long pid;
+		char *end;
+
+		if (!slash || (size_t)(slash - hits[i]) >= sizeof(group))
+			continue;
+		memcpy(group, hits[i], (size_t)(slash - hits[i]));
+		group[slash - hits[i]] = '\0';
+		if (strncmp(group, tag, taglen))
+			continue;
+		pid = strtol(group + taglen, &end, 10);
+		if (end == group + taglen || *end || pid <= 0)
+			continue;	/* 不是 cve98260_<正数 pid>，不动 */
+		if ((pid_t)pid != getpid()) {
+			if (kill((pid_t)pid, 0) == 0)
+				continue;	/* owner 还活着 */
+			if (errno != ESRCH)
+				continue;	/* 判定不了，保守跳过 */
+		}
+		memcpy(sel[m++], hits[i], sizeof(sel[0]));
+	}
+	return kprobe_delete_events(sel, m);
 }
 
 /* 从 trace 行解析线程 id（形如 "...-<tid>  [<cpu>]"）。失败返回 -1。 */
@@ -320,6 +448,15 @@ int kprobe_timer_probe_begin(struct kprobe_session *s)
 	memset(s, 0, sizeof(*s));
 	make_names(s->group, sizeof(s->group), s->event, sizeof(s->event));
 
+	/* 上次被强杀留下的 p:cve98260_<pid>/* 先清掉：名字带 pid，pid 复用时
+	 * 这些条目就归本进程了，不清会一直堆在 kprobe_events 里。 */
+	{
+		int purged = kprobe_purge_stale();
+
+		if (purged > 0)
+			fprintf(stderr, "[kprobe] purged %d stale probe(s)\n", purged);
+	}
+
 	(void)write_file(TRACING_ON, "0\n");
 	snprintf(probe, sizeof(probe), "%s%" PRIx64,
 		 KO_TIMER_ALLOC_PROBE_NAME, (uint64_t)KO_TIMER_ALLOC_PROBE_OFF);
@@ -353,4 +490,214 @@ int kprobe_timer_probe_collect(struct kprobe_session *s, long tid,
 	(void)kprobe_disable(s->group, s->event);
 	s->active = 0;
 	return rc;
+}
+
+int kprobe_timer_probe_abort(struct kprobe_session *s)
+{
+	if (!s || !s->active)
+		return 0;
+	(void)write_file(TRACING_ON, "0\n");
+	kprobe_disable(s->group, s->event);
+	s->active = 0;
+	return 0;
+}
+
+/*
+ * ---- 通用内核读：tracefs kprobe fetcharg ----
+ *
+ * 对 capable() 挂 kprobe，fetcharg wN=@0x<addr> 让内核在断点命中时代替用户态读
+ * 8 字节。只建私有实例 instances/sk98260：只清自己的 buffer，不碰别人的探针和
+ * 全局 trace。
+ *
+ * 触发用 finit_module(-1, "", 0)：may_init_module() 的第一件事就是
+ * capable(CAP_SYS_MODULE)，随后返回 EPERM 也无所谓，断点已经命中，调用方
+ * 不需要真的加载模块、也不需要 CAP_SYS_MODULE。
+ *
+ * 必须 euid=0：kprobe_events(0644) 和 instances(0755) 都是 root 的，uid=2000
+ * 写进去是 EACCES。
+ */
+#define KREAD_ALT_ROOT "/sys/kernel/debug/tracing"
+
+/* 实例名和事件名共用这个前缀。实例名必须避开已有实例：mkdir 返回 EEXIST 时
+ * 我们按"复用"处理，撞上别人的实例就会读写到对方 buffer；事件名在全局
+ * kprobe_events 里同样要唯一。 */
+#define KREAD_INST  "sk98260"
+
+static int kread_ready;
+static int kread_owned;		/* 实例目录是本进程建的才允许 teardown 删除 */
+static int kread_seq;
+static char kread_root[128];	/* 选中的 tracefs 根 */
+static char kread_dir[160];	/* 私有实例目录 */
+
+#ifndef SYS_finit_module
+# ifdef __NR_finit_module
+#  define SYS_finit_module __NR_finit_module
+# else
+#  define SYS_finit_module 273	/* arm64 */
+# endif
+#endif
+
+/* 有的设备只挂 /sys/kernel/debug/tracing，按 events 目录是否存在挑一个 */
+static const char *kread_pick_root(void)
+{
+	if (!access(TRACE_ROOT "/events", F_OK))
+		return TRACE_ROOT;
+	if (!access(KREAD_ALT_ROOT "/events", F_OK))
+		return KREAD_ALT_ROOT;
+	return TRACE_ROOT;
+}
+
+static int kread_setup(void)
+{
+	char path[192];
+
+	if (kread_ready)
+		return 0;
+	snprintf(kread_root, sizeof(kread_root), "%s", kread_pick_root());
+	snprintf(kread_dir, sizeof(kread_dir), "%s/instances/%s",
+		 kread_root, KREAD_INST);
+
+	if (mkdir(kread_dir, 0700)) {
+		if (errno != EEXIST) {
+			fprintf(stdout, "[kread] mkdir %s failed errno=%d\n",
+				kread_dir, errno);
+			return -1;
+		}
+		/* 已存在：可能是上次残留，也可能是别人的实例。不声称所有权，
+		 * teardown 时不删，避免把并发进程的实例一起端掉。 */
+	} else {
+		kread_owned = 1;
+	}
+	snprintf(path, sizeof(path), "%s/buffer_size_kb", kread_dir);
+	if (write_file(path, "64")) {
+		fprintf(stdout, "[kread] buffer_size_kb failed errno=%d\n", errno);
+		goto fail;
+	}
+	snprintf(path, sizeof(path), "%s/tracing_on", kread_dir);
+	if (write_file(path, "1")) {
+		fprintf(stdout, "[kread] tracing_on failed errno=%d\n", errno);
+		goto fail;
+	}
+	fprintf(stdout, "[kread] root=%s dir=%s\n", kread_root, kread_dir);
+	kread_ready = 1;
+	return 0;
+
+fail:
+	if (kread_owned) {
+		(void)rmdir(kread_dir);
+		kread_owned = 0;
+	}
+	return -1;
+}
+
+static int kread_parse(const char *buf, const char *key, uint64_t *out)
+{
+	const char *p = strstr(buf, key);
+	char *end;
+
+	if (!p)
+		return -1;
+	p += strlen(key);
+	*out = strtoull(p, &end, 0);
+	return end != p ? 0 : -1;
+}
+
+int kread_batch(const uint64_t *addr, int n, uint64_t *out)
+{
+	char path[224], ev[224], kev[160], trace[192], key[24], spec[1400];
+	char evname[64];
+	int name, len, fd, ok = -1, fm_errno = 0;
+	long fm_rc = 0;
+	ssize_t got = -1;
+	char *buf;
+
+	if (!addr || !out || n < 1 || n > 32 || kread_setup())
+		return -1;
+	name = ++kread_seq;
+	snprintf(evname, sizeof(evname), "%s%d", KREAD_INST, name);
+	snprintf(kev, sizeof(kev), "%s/kprobe_events", kread_root);
+	snprintf(trace, sizeof(trace), "%s/trace", kread_dir);
+	snprintf(ev, sizeof(ev), "%s/events/kprobes/%s/enable",
+		 kread_dir, evname);
+	len = snprintf(spec, sizeof(spec), "p:%s capable", evname);
+	for (int i = 0; i < n && len < (int)sizeof(spec); i++)
+		len += snprintf(spec + len, sizeof(spec) - len, " w%d=@0x%" PRIx64,
+				i, addr[i]);
+	if (len < (int)sizeof(spec))
+		snprintf(spec + len, sizeof(spec) - len, "\n");
+	(void)write_file(trace, "\n");
+	snprintf(path, sizeof(path), "-:%s\n", evname);
+	(void)write_file(kev, path);
+	if (write_file(kev, spec)) {
+		fprintf(stdout, "[kread] add probe failed errno=%d (%s)\n", errno, kev);
+		return -1;
+	}
+	(void)write_file(ev, "1");
+	buf = malloc(1u << 20);
+	for (int try = 0; try < 3 && ok; try++) {
+		/* 触发 probe：may_init_module() 先 capable(CAP_SYS_MODULE)，
+		 * 断点在这里命中；fd=-1 随后返回 EBADF，正常。
+		 * 它的 rc/errno 单独存，下面的 errno 属于 open/read。 */
+		errno = 0;
+		fm_rc = syscall(SYS_finit_module, -1, "", 0);
+		fm_errno = errno;
+		usleep(2000);
+		errno = 0;
+		fd = open(trace, O_RDONLY | O_CLOEXEC);
+		got = -1;
+		if (fd >= 0) {
+			if (buf)
+				got = read(fd, buf, (1u << 20) - 1);
+			close(fd);
+		}
+		if (!buf || got <= 0)
+			continue;
+		buf[got] = 0;
+		ok = 0;
+		for (int i = 0; i < n; i++) {
+			snprintf(key, sizeof(key), "w%d=", i);
+			if (kread_parse(buf, key, &out[i])) {
+				ok = -1;
+				break;
+			}
+		}
+		if (ok)
+			(void)write_file(trace, "\n");
+	}
+	if (ok)
+		fprintf(stdout,
+			"[kread] read/parse failed (finit_module rc=%ld errno=%d, "
+			"got=%zd errno=%d dir=%s)\n",
+			fm_rc, fm_errno, got, errno, kread_dir);
+	free(buf);
+	(void)write_file(ev, "0");
+	snprintf(path, sizeof(path), "-:%s\n", evname);
+	(void)write_file(kev, path);
+	return ok;
+}
+
+uint64_t kread_u64(uint64_t addr)
+{
+	uint64_t v = 0;
+
+	return kread_batch(&addr, 1, &v) ? 0 : v;
+}
+
+/*
+ * 销毁 kread 私有实例：不销毁的话 instances/sk98260 会带着
+ * buffer_size_kb=64 + tracing_on=1 一直到重启。
+ *
+ * 顺带清掉半途被强杀遗留的 sk98260<N> 事件（kread_batch 正常收尾会自己删，
+ * 只有被 SIGKILL 才会漏）。这不是本进程建的实例时只做事件清理、不 rmdir，
+ * 避免删掉并发进程正在用的目录。
+ */
+void kread_teardown(void)
+{
+	if (!kread_ready)
+		return;
+	(void)kprobe_purge_prefix(KREAD_INST);
+	if (kread_owned)
+		(void)rmdir(kread_dir);
+	kread_ready = 0;
+	kread_owned = 0;
 }

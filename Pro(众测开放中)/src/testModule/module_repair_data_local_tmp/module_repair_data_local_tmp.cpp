@@ -64,11 +64,12 @@ static KModErr patch_mtk_hbt_filldir64(uint64_t old_ino, uint64_t new_ino) {
     printf("iterate_dir, addr: %p\n", (void*)iterate_dir);
 
     if(!original_hbt_filldir64 || !iterate_dir) return KModErr::OK;
+    PatchBase patchBase;
     PatchMtkHbtFilldir64 patchMtkHbtFilldir64(patchBase, original_hbt_filldir64);
     PatchIterateDir patchIterateDir(patchBase, iterate_dir);
 
     uint64_t fake_hbt_filldir64 = 0;
-    RETURN_IF_ERROR(patchMtkHbtFilldir64.generate_hook_fake_filldir64(names, ino_set, fake_hbt_filldir64));
+    RETURN_IF_ERROR(patchMtkHbtFilldir64.generate_hook_fake_filldir64(old_ino, new_ino, fake_hbt_filldir64));
     
     err = patchIterateDir.patch_iterate_dir(original_hbt_filldir64, fake_hbt_filldir64);
     printf("patch iterate_dir: %s\n", to_string(err).c_str());

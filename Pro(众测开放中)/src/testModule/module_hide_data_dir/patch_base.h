@@ -18,7 +18,8 @@ protected:
 	uint32_t m_comm_offset = 0;
 	std::string m_whitelist_comm_name;
 
-	void emit_check_current_allow_visible_to_x10(asmjit::a64::Assembler* a);
+	void emit_check_current_allow_visible(asmjit::a64::Assembler* a,
+		asmjit::Label label_allow);
 
 	KModErr patch_kernel_before_hook(uint64_t kaddr, const asmjit::a64::Assembler* a);
 	KModErr patch_kernel_after_hook(uint64_t kaddr, const asmjit::a64::Assembler* a);

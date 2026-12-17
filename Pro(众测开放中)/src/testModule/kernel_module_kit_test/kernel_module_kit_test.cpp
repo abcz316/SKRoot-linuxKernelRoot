@@ -175,7 +175,7 @@ std::vector<uint8_t> make_avc_denied_after_hook_bytes() {
 KModErr Test_install_kernel_function_after_hook() {
 	uint64_t avc_denied_addr = 0, ret_addr = 0;
 	uint32_t first_arg_size = 0;
-	RETURN_IF_ERROR(kernel_module::get_avc_denied_kaddr(avc_denied_addr, ret_addr, first_arg_size));
+	RETURN_IF_ERROR(kernel_module::get_avc_denied_kaddr(&avc_denied_addr, &ret_addr, &first_arg_size));
 	printf("get_avc_denied_kaddr Output start addr:%p, ret addr:%p, first arg sz:%d\n", (void*)avc_denied_addr, (void*)ret_addr, first_arg_size);
 
 	std::vector<uint8_t> my_func_bytes = make_avc_denied_after_hook_bytes();
@@ -230,6 +230,7 @@ int main(int argc, char *argv[]) {
  	//TEST(idx++, Test_kallsyms_on_each_symbol2);
  	TEST(idx++, Test_kern_path);							// 调用内核API：kern_path
  	TEST(idx++, Test_security_secctx_to_secid);				// 调用内核API：security_secctx_to_secid
+ 	TEST(idx++, Test_security_secid_to_secctx);				// 调用内核API：security_secid_to_secctx + security_release_secctx
 
  	// 单元测试：获取Linux内核结构体偏移量
  	TEST(idx++, Test_get_task_struct_state_offset);			// 获取 task_struct 结构体中 __state 字段的偏移量
@@ -299,6 +300,7 @@ int main(int argc, char *argv[]) {
 	TEST(idx++, Test_get_gendisk_part0_offset2);			// 获取 gendisk 结构体中 part0 字段的偏移量
 	TEST(idx++, Test_get_seq_operations_show_offset);		// 获取 seq_operations 结构体中 show 字段的偏移量
 	TEST(idx++, Test_get_kstat_ino_offset);					// 获取 kstat 结构体中 ino 字段的偏移量
+	TEST(idx++, Test_get_kstat_nlink_offset);				// 获取 kstat 结构体中 nlink 字段的偏移量
 	TEST(idx++, Test_get_tracepoint_name_offset);			// 获取 tracepoint 结构体中 name 字段的偏移量
 	TEST(idx++, Test_get_tracepoint_funcs_offset);			// 获取 tracepoint 结构体中 funcs 字段的偏移量
 	TEST(idx++, Test_get_nameidata_last_offset);			// 获取 nameidata 结构体中 last 字段的偏移量

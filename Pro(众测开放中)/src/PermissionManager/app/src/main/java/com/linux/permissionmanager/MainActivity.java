@@ -10,14 +10,14 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.text.TextUtils;
-import android.util.TypedValue;
-import android.view.Gravity;
 import android.view.LayoutInflater;
 import android.view.Menu;
 import android.view.MenuItem;
 import android.view.View;
+import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
+import android.widget.PopupMenu;
 import android.widget.TextView;
 
 import androidx.annotation.NonNull;
@@ -92,21 +92,20 @@ public class MainActivity extends AppCompatActivity {
         else showBootModeInputDlg();
     }
 
-    private void showModeSelectDlg(boolean currentIsHotload, @NonNull Runnable onSelectBoot, @NonNull Runnable onSelectHotload) {
+    private void showModeSelectDlg(@NonNull Runnable onSelectBoot, @NonNull Runnable onSelectHotload) {
         final String[] items = {"1.刷Boot", "2.热启动(内核漏洞)"};
         final String footNote = "已支持内核漏洞：\n" + HotloadMethod.SUPPORTED_CVE_TEXT;
         DialogUtils.showSingleChoiceDialog(this, "请选择模式", items, -1, footNote,
                 (dialog, which) -> {
                     if(which == 0) {
-                        if (!currentIsHotload) return;
                         mIsHotloadMode = false;
+                        AppSettings.setBoolean("isHotloadMode", mIsHotloadMode);
                         onSelectBoot.run();
                     } else if(which == 1) {
-                        if (currentIsHotload) return;
                         mIsHotloadMode = true;
+                        AppSettings.setBoolean("isHotloadMode", mIsHotloadMode);
                         onSelectHotload.run();
                     }
-                    AppSettings.setBoolean("isHotloadMode", mIsHotloadMode);
                 }
         );
     }
@@ -125,35 +124,6 @@ public class MainActivity extends AppCompatActivity {
         holder.tvSwitch = view.findViewById(R.id.tv_switch);
         holder.tvMode.setText("当前模式：" + modeText);
         return holder;
-    }
-
-    private int resolveThemeColor(Context context, int attr, int fallbackColor) {
-        TypedValue outValue = new TypedValue();
-        if (!context.getTheme().resolveAttribute(attr, outValue, true)) return fallbackColor;
-        if (outValue.resourceId != 0) return context.getResources().getColor(outValue.resourceId);
-        return outValue.data;
-    }
-    private int withAlpha(int color, int alpha) { return (color & 0x00FFFFFF) | ((alpha & 0xFF) << 24); }
-
-    private TextView createMiniActionButton(Context context, String text) {
-        float density = context.getResources().getDisplayMetrics().density;
-        int primaryColor = resolveThemeColor(context, androidx.appcompat.R.attr.colorPrimary, 0xFF6200EE);
-        TextView tv = new TextView(context);
-        tv.setText(text);
-        tv.setTextSize(14);
-        tv.setTextColor(primaryColor);
-        tv.setGravity(Gravity.CENTER);
-        tv.setSingleLine(true);
-        tv.setPadding((int) (12 * density),(int) (5 * density),(int) (12 * density),(int) (5 * density));
-        tv.setMinHeight((int) (34 * density));
-        tv.setClickable(true);
-        tv.setFocusable(true);
-        android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
-        bg.setColor(0x00000000);
-        bg.setCornerRadius(7 * density);
-        bg.setStroke(Math.max(1, (int) (1 * density)), withAlpha(primaryColor, 0x66));
-        tv.setBackground(bg);
-        return tv;
     }
 
     private static void exportHotloadToSdcard(Activity activity, String text) {
@@ -198,7 +168,7 @@ public class MainActivity extends AppCompatActivity {
                 }).create();
         modeRow.tvSwitch.setOnClickListener(v -> {
             dialog.dismiss();
-            showModeSelectDlg(false, this::showBootModeInputDlg, this::showHotloadModeInputDlg);
+            showModeSelectDlg(this::showBootModeInputDlg, this::showHotloadModeInputDlg);
         });
         dialog.show();
     }
@@ -250,8 +220,9 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void showHotloadModeInputDlg() {
+        final int menuIdImportHotload = 1;
+        final int menuIdExportHotload = 2;
         int dp16 = (int) (16 * getResources().getDisplayMetrics().density);
-        int dp6= (int) (6 * getResources().getDisplayMetrics().density);
         int dp4 = (int) (4 * getResources().getDisplayMetrics().density);
         LinearLayout rootLayout = new LinearLayout(this);
         rootLayout.setOrientation(LinearLayout.VERTICAL);
@@ -260,35 +231,23 @@ public class MainActivity extends AppCompatActivity {
         tipText.setTextSize(14);
         tipText.setPadding(0, dp4, 0, dp4);
         updateHotloadTipText(tipText, mHotloadMethod);
-
         EditText inputTxt = new EditText(this);
         inputTxt.setText(mRootKey);
         inputTxt.setFocusable(true);
         inputTxt.setFocusableInTouchMode(true);
         inputTxt.setEnabled(TextUtils.isEmpty(mHotloadCmd));
         inputTxt.setSelection(mRootKey.length());
-        LinearLayout actionRow = new LinearLayout(this);
-        actionRow.setOrientation(LinearLayout.HORIZONTAL);
-        actionRow.setPadding(0, dp16, 0, 0);
-        TextView importBtn = createMiniActionButton(this, "从 1.h 导入");
-        TextView exportBtn = createMiniActionButton(this, "导出");
-        LinearLayout.LayoutParams importLp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT,LinearLayout.LayoutParams.WRAP_CONTENT);
-        importLp.setMargins(0, 0, dp6, 0);
-        LinearLayout.LayoutParams exportLp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        exportLp.setMargins(dp6, 0, 0, 0);
-        actionRow.addView(importBtn, importLp);
-        actionRow.addView(exportBtn, exportLp);
         ModeRowHolder modeRow = createModeRow(this, "热启动(内核漏洞)");
         rootLayout.addView(modeRow.root);
         rootLayout.addView(tipText);
         rootLayout.addView(inputTxt);
-        rootLayout.addView(actionRow);
         final AlertDialog dialog = new AlertDialog.Builder(this)
                 .setTitle("Root 密钥配置")
                 .setIcon(android.R.drawable.ic_dialog_info)
                 .setView(rootLayout)
                 .setCancelable(false)
                 .setNegativeButton("取消", null)
+                .setNeutralButton("导入文件", null)
                 .setPositiveButton("确定", null)
                 .create();
         dialog.setOnShowListener(d -> {
@@ -298,10 +257,7 @@ public class MainActivity extends AppCompatActivity {
                 AppSettings.setString("rootKey", mRootKey);
                 setupFragment(mRootKey);
                 switchPage(0);
-                if (TextUtils.isEmpty(mHotloadCmd)) {
-                    dialog.dismiss();
-                    return;
-                }
+                if (TextUtils.isEmpty(mHotloadCmd)) { dialog.dismiss(); return; }
                 if (isSkrootChannelOK(mRootKey)) {
                     oneplusBypassWriteStage1();
                     dialog.dismiss();
@@ -312,49 +268,63 @@ public class MainActivity extends AppCompatActivity {
         });
         modeRow.tvSwitch.setOnClickListener(v -> {
             dialog.dismiss();
-            showModeSelectDlg(true, this::showBootModeInputDlg, this::showHotloadModeInputDlg);
-        });
-
-        importBtn.setOnClickListener(v -> {            
-           if(!GetSdcardPermissionsHelper.getPermissions(this, this, this.getPackageName())) {
-               DialogUtils.showNeedPermissionDialog(this, "文件存储权限");
-               return;
-           }
-           String scriptText = FileUtils.readTextFile(HOTLOAD_SHELL_PATH);
-           if (TextUtils.isEmpty(scriptText)) {
-               DialogUtils.showMsgDlg(this, "错误", "读取文件失败或文件不存在", null);
-               return;
-           }
-           String rootKey = HotloadLauncher.getConfigValue(scriptText, "ROOT_KEY");
-           String method = HotloadLauncher.getConfigValue(scriptText, "METHOD");
-           if (TextUtils.isEmpty(rootKey)) return;
-           mRootKey = rootKey;
-           mHotloadMethod = HotloadMethod.fromConfig(method);
-           mHotloadCmd = scriptText;
-           updateHotloadTipText(tipText, mHotloadMethod);
-           inputTxt.setText(mRootKey);
-           inputTxt.setEnabled(false);
-           AppSettings.setString("rootKey", mRootKey);
-           AppSettings.setString("hotloadCmd", mHotloadCmd);
-           AppSettings.setString("hotloadMethod", mHotloadMethod.getConfigValue());
-        });
-
-        exportBtn.setOnClickListener(v -> {
-            if(!GetSdcardPermissionsHelper.getPermissions(this, this, this.getPackageName())) {
-                DialogUtils.showNeedPermissionDialog(this, "文件存储权限");
-                return;
-            }
-            if (!TextUtils.isEmpty(mHotloadCmd)) exportHotloadToSdcard(this, mHotloadCmd);
+            showModeSelectDlg(this::showBootModeInputDlg, this::showHotloadModeInputDlg);
         });
         mHotloadKeyDlg = dialog;
         dialog.setOnDismissListener(d -> { if (mHotloadKeyDlg == dialog) mHotloadKeyDlg = null; });
         dialog.show();
+        dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v -> {
+            PopupMenu popupMenu = new PopupMenu(this, v);
+            Menu menu = popupMenu.getMenu();
+            menu.add(Menu.NONE, menuIdImportHotload, 0, "从1.h导入");
+            MenuItem exportItem = menu.add(Menu.NONE, menuIdExportHotload, 1, "导出");
+            exportItem.setEnabled(!TextUtils.isEmpty(mHotloadCmd));
+            popupMenu.setOnMenuItemClickListener(item -> {
+                if (item.getItemId() == menuIdImportHotload) onHotloadImport(tipText, inputTxt);
+                else if (item.getItemId() == menuIdExportHotload) onHotloadExport();
+                return true;
+            });
+            popupMenu.show();
+        });
         if (!TextUtils.isEmpty(mHotloadCmd)) oneplusBypassWriteStage1();
     }
+
+    private void onHotloadImport(TextView tipText, EditText inputTxt) {
+        if(!GetSdcardPermissionsHelper.getPermissions(this, this, this.getPackageName())) {
+            DialogUtils.showNeedPermissionDialog(this, "文件存储权限");
+            return;
+        }
+        String scriptText = FileUtils.readTextFile(HOTLOAD_SHELL_PATH);
+        if (TextUtils.isEmpty(scriptText)) {
+            DialogUtils.showMsgDlg(this, "错误", "读取文件失败或文件不存在", null);
+            return;
+        }
+        String rootKey = HotloadLauncher.getConfigValue(scriptText, "ROOT_KEY");
+        String method = HotloadLauncher.getConfigValue(scriptText, "METHOD");
+        if (TextUtils.isEmpty(rootKey)) return;
+        mRootKey = rootKey;
+        mHotloadMethod = HotloadMethod.fromConfig(method);
+        mHotloadCmd = scriptText;
+        updateHotloadTipText(tipText, mHotloadMethod);
+        inputTxt.setText(mRootKey);
+        inputTxt.setEnabled(false);
+        AppSettings.setString("rootKey", mRootKey);
+        AppSettings.setString("hotloadCmd", mHotloadCmd);
+        AppSettings.setString("hotloadMethod", mHotloadMethod.getConfigValue());
+    }
+
+    private void onHotloadExport() {
+        if(!GetSdcardPermissionsHelper.getPermissions(this, this, this.getPackageName())) {
+            DialogUtils.showNeedPermissionDialog(this, "文件存储权限");
+            return;
+        }
+        if (!TextUtils.isEmpty(mHotloadCmd)) exportHotloadToSdcard(this, mHotloadCmd);
+    }
+
     private void updateHotloadTipText(TextView tipText, HotloadMethod method) {
         String value = method.getConfigValue();
         if (TextUtils.isEmpty(value)) {
-            tipText.setText("可直接输入 Key，或将热启动补丁包放到 " + HOTLOAD_SHELL_PATH + " 后点击“从1.h导入”");
+            tipText.setText("可直接输入Key，或将热启动补丁包放到 " + HOTLOAD_SHELL_PATH + "，点下方“导入文件”");
         } else {
             tipText.setText("已选内核漏洞：" + value);
         }

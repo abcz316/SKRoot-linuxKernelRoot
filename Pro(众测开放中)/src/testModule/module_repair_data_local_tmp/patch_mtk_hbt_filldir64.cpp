@@ -13,24 +13,23 @@ KModErr PatchMtkHbtFilldir64::generate_hook_fake_filldir64(uint64_t old_ino, uin
 
 	GpX x4_ino = x4;
 
-	std::vector<std::string> hide_names(names.begin(), names.end());
-	std::vector<uint64_t> hide_inos(ino_set.begin(), ino_set.end());
-
 	//生成Hook 裸函数汇编命令
 	aarch64_asm_ctx asm_ctx = init_aarch64_asm();
 	auto a = asm_ctx.assembler();
-	Label L_allow_visible = a->newLabel();
-	
-	aarch64_asm_bit_c(a);
 
-	aarch64_asm_mov_x(a, x10, old_ino);
-	a->cmp(x4_ino, x10);
-	a->b(CondCode::kNE, L_end);
-	aarch64_asm_mov_x(a, x10, new_ino);
-	a->mov(x4_ino, x10);
-	
-	aarch64_asm_mov_x(a, x10, m_hbt_filldir64);
-	a->br(x10); //跳转到原始函数
+	aarch64_asm_bit_c(a);
+	// 占满 x0~x9，临时寄存器从 x10 开始分配。
+	IdleRegPool pool = IdleRegPool::make(x0, x1, x2, x3, x4, x5, x6, x7, x8, x9);
+	GpX xTmp = pool.acquireX(); // x10
+
+	// ino 等于 old_ino 时改成 new_ino，否则保持原值。
+	aarch64_asm_mov_x(a, xTmp, old_ino);
+	a->cmp(x4_ino, xTmp);
+	aarch64_asm_mov_x(a, xTmp, new_ino);
+	a->csel(x4_ino, xTmp, x4_ino, Imm(CondCode::kEQ));
+
+	aarch64_asm_mov_x(a, xTmp, m_hbt_filldir64);
+	a->br(xTmp); //跳转到原始函数
 	std::vector<uint8_t> shellcode = aarch64_asm_to_bytes(a);
 	RETURN_IF_ERROR(create_kcfi_kernel_function(m_hbt_filldir64, shellcode, out_func_kaddr));
 	return KModErr::OK;

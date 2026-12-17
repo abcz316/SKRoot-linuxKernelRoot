@@ -17,33 +17,39 @@ PatchBase::PatchBase(const PatchBase& other)
 
 PatchBase::~PatchBase() {}
 
-void PatchBase::emit_check_current_allow_visible_to_x10(Assembler* a) {
+void PatchBase::emit_check_current_allow_visible(Assembler* a, Label label_allow) {
 	uint64_t comm_name_arr[2] = {0};
 	size_t copy_len = std::min(m_whitelist_comm_name.length(), (size_t)(MY_TASK_COMM_LEN - 1));
 	memcpy(comm_name_arr, m_whitelist_comm_name.c_str(), copy_len);
-	
-	Label label_end = a->newLabel();
 
-	a->mov(x10, Imm(0));
-	kernel_module::export_symbol::get_current(a, x11, label_end);
-	a->ldr(x12, ptr(x11, m_task_struct_offset_cred));
-	a->ldr(w12, ptr(x12, m_cred_euid_offset)); // 读euid就够了
-	a->cbnz(w12, label_end); // euid is not root
+	// 占满 x0~x9，临时寄存器从 x10 开始分配。
+	IdleRegPool pool = IdleRegPool::make(x0, x1, x2, x3, x4, x5, x6, x7, x8, x9);
+	GpX x_task = pool.acquireX(); // x10
+	GpX x_tmp = pool.acquireX();  // x11
+	GpX x_cmp = pool.acquireX();  // x12
+
+	Label label_not_allow = a->newLabel();
+
+	kernel_module::export_symbol::get_current(a, x_task, label_not_allow);
+	a->ldr(x_tmp, ptr(x_task, m_task_struct_offset_cred));
+	a->ldr(w(x_tmp.id()), ptr(x_tmp, m_cred_euid_offset)); // 读euid就够了
+	a->cbnz(w(x_tmp.id()), label_not_allow); // euid is not root
 
 	// 比较下进程名，放行白名单进程名。
-	aarch64_asm_mov_w(a, w12, m_comm_offset);
-	a->add(x11, x11, x12); // 指针往后推
-	a->ldr(x12, ptr(x11, 0));
-	aarch64_asm_mov_x(a, x13, comm_name_arr[0]);
-	a->cmp(x12, x13);
-    a->b(CondCode::kNE, label_end);
+	aarch64_asm_mov_w(a, w(x_tmp.id()), m_comm_offset);
+	a->add(x_task, x_task, x_tmp); // 指针往后推
+	a->ldr(x_tmp, ptr(x_task, 0));
+	aarch64_asm_mov_x(a, x_cmp, comm_name_arr[0]);
+	a->cmp(x_tmp, x_cmp);
+	a->b(CondCode::kNE, label_not_allow);
 
-	a->ldr(x12, ptr(x11, 8));
-    aarch64_asm_mov_x(a, x13, comm_name_arr[1]);
-    a->cmp(x12, x13);
-    a->b(CondCode::kNE, label_end);
-	a->mov(x10, Imm(1));
-	a->bind(label_end);
+	a->ldr(x_tmp, ptr(x_task, 8));
+	aarch64_asm_mov_x(a, x_cmp, comm_name_arr[1]);
+	a->cmp(x_tmp, x_cmp);
+	a->b(CondCode::kNE, label_not_allow);
+
+	a->b(label_allow);
+	a->bind(label_not_allow);
 }
 
 KModErr PatchBase::patch_kernel_before_hook(uint64_t kaddr, const Assembler* a) {

@@ -4,7 +4,9 @@
     [string]$Target   = "aarch64-linux-android",    # project is arm64-v8a only
     [string]$Output   = "cve98260",
     [string]$KitRoot  = "",                         # kernel_module_kit 根目录
-    [switch]$Clean
+    [switch]$Clean,
+    [bool]$Strip      = $true,                      # 默认 strip；$false 保留 DWARF
+    [string]$JniDir   = (Join-Path $PSScriptRoot "..\app\src\main\jniLibs\arm64-v8a")   # 编译后复制到 App jniLibs
 )
 
 $ErrorActionPreference = "Stop"
@@ -77,7 +79,8 @@ $sources = @(
     "cJSON/cJSON.c",
     "calib_core.c",
     "calib.c",
-    "kprobe.c"
+    "kprobe.c",
+    "load_module_guard.c"
 )
 
 # C++ sources: SELinux 关掉后的 OnePlus/OPPO 设备绕过桥接
@@ -164,6 +167,24 @@ if (Test-Path $readelf) {
     }
 } else {
     Write-Host "[warn] llvm-readelf.exe not found, skipped the libc++_shared.so check"
+}
+
+# 可选 strip：去掉静态 libc/libc++ 带进来的 DWARF（符号表保留）
+if ($Strip) {
+    $stripTool = Join-Path $prebuilt "bin\llvm-strip.exe"
+    if (-not (Test-Path $stripTool)) { throw "llvm-strip not found: $stripTool" }
+    Write-Host "STRIP $outputPath"
+    & $stripTool "--strip-debug" $outputPath
+    if ($LASTEXITCODE -ne 0) { throw "strip failed (llvm-strip rc=$LASTEXITCODE)" }
+}
+
+# 复制到 App jniLibs（以 .so 命名打包进 APK 的 lib\arm64-v8a）
+$jniOut = Join-Path $JniDir "libcve2026_98260_ghostkey_v1.so"
+if (Test-Path $JniDir) {
+    Copy-Item -Force $outputPath $jniOut
+    Write-Host "COPY $jniOut"
+} else {
+    Write-Host "[warn] jniLibs not found, copy skipped: $JniDir"
 }
 
 Write-Host ""

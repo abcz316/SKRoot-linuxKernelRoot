@@ -78,6 +78,8 @@ enum class DeafultModuleName: uint32_t {
     BypassTest4,        // 安全模块测试4
     BypassTest5,        // 安全模块测试5
     BypassTest6,        // 安全模块测试6
+    BypassTest7,        // 安全模块测试7
+    BypassTest8,        // 安全模块测试8
 };
 KModErr test_skroot_deafult_module(const char* root_key, DeafultModuleName name, std::string& out);
 

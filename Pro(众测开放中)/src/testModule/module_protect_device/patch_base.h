@@ -12,7 +12,8 @@ public:
 	PatchBase(const PatchBase& other);
 	~PatchBase();
 protected:
-	void emit_check_current_comm_name_to_x10(Assembler* a, const std::string& comm_name);
+	void emit_check_current_comm_name(Assembler* a,
+		const std::string& comm_name, asmjit::Label label_match);
 	KModErr patch_kernel_before_hook(uint64_t kaddr, const asmjit::a64::Assembler* a);
 	KModErr patch_kernel_after_hook(uint64_t kaddr, const asmjit::a64::Assembler* a);
 

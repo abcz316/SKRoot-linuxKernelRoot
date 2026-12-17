@@ -41,7 +41,7 @@ public final class AdbPairingReceiver extends BroadcastReceiver {
         try {
             context.startForegroundService(intent);
         } catch (RuntimeException e) {
-            // 前台服务启动被拦截时通知栏不会给出任何反馈，这里兜一个可见提示。
+            // 通知栏不会给出启动失败的反馈，这里兜一个 Toast。
             Log.e("LocalAdb", "无法转发通知栏配对操作到前台服务", e);
             Toast.makeText(context.getApplicationContext(), "配对服务启动失败，请打开 APP 后重试", Toast.LENGTH_LONG).show();
         }

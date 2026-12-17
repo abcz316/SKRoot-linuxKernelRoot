@@ -599,7 +599,12 @@ static void child_main(struct child_pipes *p) {
 
   pid_t worker = fork();
   if (worker == 0) {
-    execl("/system/bin/sh", "sh", g_root_script_path, NULL);
+    /* Wrap the script so the app still gets the done marker when the script
+     * exits early or replaces itself via exec: the outer sh survives the
+     * script and echoes "<marker> rc=<rc>" as the last line. */
+    execl("/system/bin/sh", "sh", "-c",
+          "/system/bin/sh \"$1\"; rc=$?; echo \"$2 rc=$rc\"",
+          "sh", g_root_script_path, GHOST_DONE_MARKER, (char *)NULL);
     _exit(1);
   }
   int wst = -1;

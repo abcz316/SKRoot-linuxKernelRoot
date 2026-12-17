@@ -104,10 +104,6 @@ extern uint32_t TASK_TASKS_OFF;
 extern uint32_t TASK_THREAD_INFO_FLAGS_OFF;
 extern uint32_t TASK_SECCOMP_OFF;
 
-/* ---- vivo vr.ko anti-root per-task tag (same GKI as PD2405) ---- */
-extern uint32_t VR_TAG_A_OFF;
-extern uint32_t VR_TAG_B_OFF;
-extern uint32_t VR_SYSCALL_TP_FLAG;
 
 /* ---- cred structure offsets (BTF) ---- */
 extern uint32_t CRED_UID_OFF;
@@ -163,18 +159,6 @@ extern uint32_t CFG_NEEDS_READ_FILL_OFF;
 extern uint32_t CFG_BIN_BUFFER_OFF;
 extern uint32_t CFG_BIN_BUFFER_SIZE_OFF;
 extern uint32_t CFG_CB_MAX_SIZE_OFF;
-
-/* ---- tracepoint struct offsets (BTF) ---- */
-extern uint32_t SYS_EXIT_TP_OFF;
-extern uint32_t RVH_COMMIT_CREDS_TP_OFF;
-extern uint32_t TRACEPOINT_PROBESTUB_OFF;
-extern uint32_t TRACEPOINT_FUNCS_OFF;
-extern uint32_t TRACEPOINT_FUNC_STRIDE;
-extern uint32_t TRACEPOINT_FUNC_FUNC_OFF;
-extern uint32_t VR_COMMIT_TO_SYSEXIT_DELTA;
-extern uint32_t VR_KERNEL_IMAGE_MAX;
-#define SYS_EXIT_TP        (KIMAGE_TEXT_BASE + SYS_EXIT_TP_OFF)
-#define RVH_COMMIT_CREDS_TP (KIMAGE_TEXT_BASE + RVH_COMMIT_CREDS_TP_OFF)
 
 /* W2 payload. */
 #define CRED_COPY_OFF 0x1080

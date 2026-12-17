@@ -27,8 +27,9 @@ public class AdbPairingService extends Service {
     private static final long PENDING_CODE_TIMEOUT_MS = 45_000L;
     private static final long CONNECT_ENDPOINT_WAIT_MS = 12_000L;
     private static final long CONNECT_ENDPOINT_POLL_MS = 200L;
-    // 超过阶段超时仍未出结果，就认为 adb 侧已卡死，直接硬复位。
-    private static final long PAIRING_STAGE_TIMEOUT_MS = 55_000L;
+    // 超过阶段超时仍未出结果就认为 adb 侧已卡死，直接硬复位。
+    // 配对内部还可能在 server 崩掉时清状态后重试一次，所以这里留足时间。
+    private static final long PAIRING_STAGE_TIMEOUT_MS = 90_000L;
     private static final long CONNECT_STAGE_TIMEOUT_MS = 60_000L;
     private static final long TICK_INTERVAL_MS = 1_000L;
 
@@ -60,7 +61,6 @@ public class AdbPairingService extends Service {
     private static volatile boolean serviceRunning = false;
     private long busySinceMs;
 
-    // 收到配对码但系统配对页面迟迟不出现时的兜底。
     private final Runnable pendingCodeTimeout = new Runnable() {
         @Override
         public void run() {
@@ -70,7 +70,7 @@ public class AdbPairingService extends Service {
         }
     };
 
-    // 配对/连接阶段的硬超时：adb 请求卡死时通知栏会一直停在「配对中」，且按钮消失。
+    // adb 请求卡死时通知栏会一直停在「配对中」且按钮消失，需要硬超时兜底。
     private final Runnable busyWatchdog = new Runnable() {
         @Override
         public void run() {
@@ -91,7 +91,7 @@ public class AdbPairingService extends Service {
             try {
                 adbOperationExecutor.execute(() -> {
                     try {
-                        // 卡死的 server 只 kill 不重建还是连不上，直接换成新的。
+                        // 卡死的 server 只 kill 不重建还是连不上。
                         adbManager.resetServer();
                     } catch (Exception ignored) {
                     }
@@ -110,7 +110,7 @@ public class AdbPairingService extends Service {
         }
     };
 
-    /** 动态注册：组件不进 manifest，其他APP枚举不到；代价是必须跟着服务生命周期注册。 */
+    /** 动态注册：不进 manifest，别的 APP 枚举不到；必须随服务生命周期注册/反注册。 */
     private void registerPairingReceiver() {
         pairingReceiver = new AdbPairingReceiver();
         IntentFilter filter = new IntentFilter();
@@ -151,12 +151,12 @@ public class AdbPairingService extends Service {
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
         String action = intent == null ? ACTION_START : intent.getAction();
-        // startForegroundService 要求 5 秒内调用 startForeground，静默收尾后的新请求必须把实例拉起来。
+        // startForegroundService 要求 5 秒内 startForeground，静默收尾后的新请求要把实例拉起来。
         if (stopping && silentStop && (ACTION_START.equals(action) || ACTION_SUBMIT_CODE.equals(action))) {
             silentStop = false;
             stopping = false;
         }
-        // 通知栏操作都经 startForegroundService 转发，每次都要有对应的 startForeground。
+        // 通知栏操作都可能来自 startForegroundService，每次都要配一个 startForeground。
         ensureForeground();
         if (stopping) {
             if (silentStop) stopSelf();
@@ -170,7 +170,7 @@ public class AdbPairingService extends Service {
 
         if (ACTION_START.equals(action) || action == null) {
             String newSessionId = intent == null ? null : intent.getStringExtra(EXTRA_SESSION_ID);
-            // 用户重复点「确定」时不要打断正在进行的配对。
+            // 用户重复点「确定」时不要打断进行中的配对。
             boolean busy = operationRunning || pendingPairingCode != null;
             if (!busy && newSessionId != null && !newSessionId.isEmpty() && !newSessionId.equals(sessionId)) {
                 beginSession(newSessionId);
@@ -184,7 +184,6 @@ public class AdbPairingService extends Service {
                 updateDiscoveryState();
             }
         } else if (ACTION_SUBMIT_CODE.equals(action)) {
-            // 配对码来自通知栏 RemoteInput，由 AdbPairingReceiver 取出后经 EXTRA_PAIRING_CODE 转发到这里。
             startDiscoveryIfNeeded();
             String code = intent.getStringExtra(EXTRA_PAIRING_CODE);
             if (code == null || !code.matches("\\d{6}")) {
@@ -226,7 +225,7 @@ public class AdbPairingService extends Service {
         commandOutput = "";
         state = "idle";
         stateMessage = "等待配对";
-        // 新会话必须从干净的 adb server 开始，否则会沿用上一次失败留下的僵死 server。
+        // 新会话必须从干净的 server 开始，否则会沿用上次失败留下的僵死 server。
         resetLocalServerAsync();
     }
 
@@ -265,7 +264,7 @@ public class AdbPairingService extends Service {
             return;
         }
         if (pendingPairingCode != null) {
-            // 配对服务消失说明配对页面已关闭，手里的配对码作废。
+            // 配对服务消失 = 配对页面已关闭，手里的配对码作废。
             if (pairingEndpoint == null && pairingServiceSeen && !operationRunning) {
                 pendingPairingCode = null;
                 mainHandler.removeCallbacks(pendingCodeTimeout);
@@ -290,7 +289,7 @@ public class AdbPairingService extends Service {
         }
     }
 
-    /** 静默收尾：撤掉通知并结束自己，不动 adb 服务。 */
+    /** 静默收尾：撤通知并结束服务，不动 adb 服务。 */
     private void stopSilently() {
         if (stopping) return;
         stopping = true;
@@ -309,7 +308,7 @@ public class AdbPairingService extends Service {
     }
 
     private void updateDiscoveryState() {
-        // 失败提示要留住，不能被随后的 mDNS 事件刷成「正在查找」，否则用户看不到失败原因。
+        // 失败提示要留住，不能被随后的 mDNS 事件刷成「正在查找」。
         if (isFailureHintState()) {
             refreshNotification();
             return;
@@ -334,7 +333,7 @@ public class AdbPairingService extends Service {
 
     private void tryBeginPairing() {
         if (pendingPairingCode == null || operationRunning || stopping) return;
-        // 配对只需要 pairing 端口，connect 端口等配对成功后再找。
+        // 先等 pairing 端口，connect 端口待配对成功后再找。
         if (pairingEndpoint == null) return;
         final int pairPort = pairingEndpoint.port;
         final String pairHost = preferredPairHost(pairingEndpoint);
@@ -350,7 +349,7 @@ public class AdbPairingService extends Service {
         activeOperation = adbOperationExecutor.submit(() -> {
             try {
                 AdbManager.CommandResult pairResult = adbManager.pair(pairHost, pairPort, code);
-                // 本地 server 刚被强杀重建，这时重试只会白白消耗一次配对机会，必须让用户拿新码。
+                // server 刚被强杀重建，重试只会白白消耗一次配对机会，必须让用户重新取码。
                 if (!pairResult.isSuccess() && !pairResult.serverReset && !"localhost".equals(pairHost) && looksLikeConnectionProblem(pairResult.output)) {
                     // 个别 ROM 的配对服务只监听回环地址，换 localhost 再试一次。
                     AdbManager.CommandResult retryResult = adbManager.pair("localhost", pairPort, code);
@@ -447,7 +446,7 @@ public class AdbPairingService extends Service {
     private String notificationDetail() {
         String output = commandOutput == null ? "" : commandOutput.trim();
         if (output.isEmpty()) return "";
-        // server 启动失败的输出里带着整段 adb.<uid>.log 转储，只取最后一次启动的关键行。
+        // 启动失败的输出里带着整段 adb.<uid>.log 转储，只取最后一次启动的关键行。
         if (AdbManager.looksLikeServerStartFailure(output)) {
             String reason = AdbManager.describeServerStartFailure(this, output);
             String tail = AdbManager.serverFailureDetail(this, output, 800);
@@ -468,7 +467,7 @@ public class AdbPairingService extends Service {
         return text.length() > 600 ? text.substring(0, 600) + "…" : text;
     }
 
-    /** 返回 0 表示等待超时或被取消。 */
+    /** 超时或被取消返回 0。 */
     private int waitForConnectPort(int generation) throws InterruptedException {
         long deadline = System.currentTimeMillis() + CONNECT_ENDPOINT_WAIT_MS;
         while (!destroyed && !stopping && generation == operationGeneration) {
@@ -503,7 +502,7 @@ public class AdbPairingService extends Service {
         }
 
         boolean busy = isBusyState();
-        // 不在进行中状态就必须复位 operationRunning，否则通知栏会永远停在「配对中」且按钮消失。
+        // 非进行中状态必须复位 operationRunning，否则通知栏会永远停在「配对中」且按钮消失。
         if (!busy && !"stopping".equals(state)) operationRunning = false;
 
         mainHandler.removeCallbacks(busyWatchdog);
@@ -552,7 +551,7 @@ public class AdbPairingService extends Service {
 
     private void refreshNotification() {
         if (!foregroundStarted) return;
-        // 静默收尾已撤掉通知，期间冒出的 mDNS 事件不能再把它挂回去。
+        // 静默收尾已撤掉通知，期间冒出的 mDNS 事件不能再挂回去。
         if (silentStop) return;
         android.app.NotificationManager manager = (android.app.NotificationManager) getSystemService(NOTIFICATION_SERVICE);
         if (manager != null) manager.notify(AdbPairingNotification.NOTIFICATION_ID, buildNotification());
@@ -601,11 +600,10 @@ public class AdbPairingService extends Service {
             try {
                 unregisterReceiver(pairingReceiver);
             } catch (IllegalArgumentException ignored) {
-                // 注册失败时反注册会抛异常，忽略即可。
             }
             pairingReceiver = null;
         }
-        // 别把 adb server 留成孤儿进程：下次启动会直接复用它，坏掉后只能靠清缓存恢复。
+        // 别留孤儿 adb server：下次启动会直接复用它，坏掉后只能靠清数据恢复。
         if (adbManager != null) {
             try {
                 adbOperationExecutor.execute(() -> {
@@ -613,7 +611,7 @@ public class AdbPairingService extends Service {
                 });
             } catch (RuntimeException ignored) {}
         }
-        // 用 shutdown 而不是 shutdownNow：已经排队的 kill-server 要能跑完。
+        // 用 shutdown 而非 shutdownNow：已排队的 kill-server 要能跑完。
         adbOperationExecutor.shutdown();
         super.onDestroy();
     }
