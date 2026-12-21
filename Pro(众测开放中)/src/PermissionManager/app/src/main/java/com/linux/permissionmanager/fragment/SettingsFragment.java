@@ -186,7 +186,7 @@ public class SettingsFragment extends Fragment {
     private void runBypassTest() {
         DialogUtils.LogDialog logDlg = new DialogUtils.LogDialog(mActivity, "BypassTest 测试");
         logDlg.setText("全程测试约需要30秒");
-        String[] tests = {"BypassTest1", "BypassTest2", "BypassTest3", "BypassTest4", "BypassTest5", "BypassTest6", "BypassTest7", "BypassTest8"};
+        String[] tests = {"BypassTest1", "BypassTest2", "BypassTest3", "BypassTest4", "BypassTest5", "BypassTest6", "BypassTest7", "BypassTest8", "BypassTest9"};
         runBypassStep(new Handler(Looper.getMainLooper()), logDlg, tests, 0);
     }
 

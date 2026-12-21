@@ -96,6 +96,7 @@ Java_com_linux_permissionmanager_bridge_NativeBridge_installSkrootEnv(JNIEnv* en
     if(strExploitMethod == "CVE-2026-43284") insConfig.exploit = ExploitMethod::CVE2026_43284;
     if(strExploitMethod == "CVE-2026-98260") insConfig.exploit = ExploitMethod::CVE2026_98260;
     if(strExploitMethod == "CVE-2026-99491") insConfig.exploit = ExploitMethod::CVE2026_99491;
+    if(strExploitMethod == "CVE-2026-145930") insConfig.exploit = ExploitMethod::CVE2026_145930;
     KModErr err = install_skroot_environment(strRootKey.c_str(), mode, insConfig);
     stringstream sstr;
     sstr << "install_skroot_environment: " << to_string(err).c_str();
@@ -378,6 +379,7 @@ Java_com_linux_permissionmanager_bridge_NativeBridge_testSkrootDefaultModule(JNI
     else if(strName == "BypassTest6") defName = DeafultModuleName::BypassTest6;
     else if(strName == "BypassTest7") defName = DeafultModuleName::BypassTest7;
     else if(strName == "BypassTest8") defName = DeafultModuleName::BypassTest8;
+    else if(strName == "BypassTest9") defName = DeafultModuleName::BypassTest9;
     else return env->NewStringUTF(strName.c_str());
 
     stringstream sstr;

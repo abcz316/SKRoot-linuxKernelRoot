@@ -235,7 +235,7 @@ public class HomeFragment extends Fragment implements View.OnClickListener {
             NativeBridge.runRootCmd(mRootKey, "pm uninstall " + AppConfig.ZYGOTE_PRELOAD_TOOLS_PACKAGE);
         }
         // 安装完成后需要提示软重启的热启动方式
-        if (EnumSet.of(HotloadMethod.CVE_2026_43499, HotloadMethod.CVE_2026_43284, HotloadMethod.CVE_2026_98260, HotloadMethod.CVE_2026_99491).contains(mHotloadMethod)) {
+        if (EnumSet.of(HotloadMethod.CVE_2026_43499, HotloadMethod.CVE_2026_43284, HotloadMethod.CVE_2026_98260, HotloadMethod.CVE_2026_99491, HotloadMethod.CVE_2026_145930).contains(mHotloadMethod)) {
             LocalAdbHelper.stopPairing(mActivity);
             ShellUtils.stopAllSessions();
             DialogUtils.showCustomDialog(mActivity, "确认", "请问要软重启吗？\n\n提示：当前环境已安装完成！模块也已激活。一般不需要软重启，当使用特殊模块（如改机型）才需要进行软重启。",null,

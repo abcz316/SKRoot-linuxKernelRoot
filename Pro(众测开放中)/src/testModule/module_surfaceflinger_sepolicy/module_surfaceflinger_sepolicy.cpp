@@ -96,7 +96,7 @@ int skroot_module_main(const char* root_key, const char* module_private_dir) {
 // SKRoot 模块名片
 // 字段说明见 module_descriptor.h
 SKROOT_MODULE_NAME("SurfaceFlinger策略扩展模块")
-SKROOT_MODULE_VERSION("1.0.2")
-SKROOT_MODULE_DESC("内核层扩展SurfaceFlinger的SELinux策略权限，兼容特殊图层渲染场景，无侧信道痕迹。")
+SKROOT_MODULE_VERSION("1.0.3")
+SKROOT_MODULE_DESC("内核层扩展SurfaceFlinger的SELinux策略权限，兼容特殊图层渲染场景，无侧信道痕迹。仅供学习写法使用，非必要不安装本模块")
 SKROOT_MODULE_AUTHOR("SKRoot")
 SKROOT_MODULE_ID32("NnjbckdrunsCT4qwKLe5DDeYJwsRPV9B")

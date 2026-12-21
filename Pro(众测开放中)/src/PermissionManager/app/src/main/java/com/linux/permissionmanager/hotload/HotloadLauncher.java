@@ -37,7 +37,7 @@ public final class HotloadLauncher {
             }
             installMagicaApk(activity, script, rootKey);
             return false;
-        } else if (method == HotloadMethod.CVE_2026_98260 || method == HotloadMethod.CVE_2026_99491) {
+        } else if (method == HotloadMethod.CVE_2026_98260 || method == HotloadMethod.CVE_2026_99491 || method == HotloadMethod.CVE_2026_145930) {
             if (localAdb.hasPairedConnection()) return true;
             if (!AdbPairingNotification.ensureNotificationsAvailable(activity)) return false;
             localAdb.beginNotificationPairing();
@@ -60,6 +60,8 @@ public final class HotloadLauncher {
             launchCve98260(activity, script, logDlg, onFinished);
         } else if (method == HotloadMethod.CVE_2026_99491) {
             launchCve99491(activity, script, logDlg, onFinished);   
+        } else if (method == HotloadMethod.CVE_2026_145930) {
+            launchCve145930(activity, script, logDlg, onFinished);
         }
     }
 
@@ -102,6 +104,14 @@ public final class HotloadLauncher {
     private static void launchCve99491(Activity activity, String script, DialogUtils.LogDialog logDlg, Consumer<DialogUtils.LogDialog> onFinished) {
         File ghostSo = new File(activity.getApplicationInfo().nativeLibraryDir, "libcve2026_99491_xring_v1.so");
         String guideSh = GuideScripts.getCve2026_99491(ghostSo, script);
+        if (TextUtils.isEmpty(guideSh)) DialogUtils.showMsgDlg(activity, "加载失败", "读取 " + ghostSo.getName() + " 失败，请重装 APP", null);
+        LocalAdbHelper localAdb = new LocalAdbHelper(activity);
+        localAdb.runScript(guideSh, GuideScripts.DONE_MARKER, logDlg::appendLine, () -> onFinished.accept(logDlg), logDlg::dismiss);
+    }
+
+    private static void launchCve145930(Activity activity, String script, DialogUtils.LogDialog logDlg, Consumer<DialogUtils.LogDialog> onFinished) {
+        File ghostSo = new File(activity.getApplicationInfo().nativeLibraryDir, "libcve2026_145930_dirtywrap_v1.so");
+        String guideSh = GuideScripts.getCve2026_145930(ghostSo, script);
         if (TextUtils.isEmpty(guideSh)) DialogUtils.showMsgDlg(activity, "加载失败", "读取 " + ghostSo.getName() + " 失败，请重装 APP", null);
         LocalAdbHelper localAdb = new LocalAdbHelper(activity);
         localAdb.runScript(guideSh, GuideScripts.DONE_MARKER, logDlg::appendLine, () -> onFinished.accept(logDlg), logDlg::dismiss);
